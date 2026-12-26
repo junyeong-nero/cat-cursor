@@ -1,0 +1,218 @@
+import {
+  createCatController,
+  DEFAULT_COAT,
+  getCoatStyle,
+  type CatAudioEngine,
+  type CatControllerInstance,
+  type ClipName,
+  type CoatId,
+  type CoatStyle,
+} from '@cat-cursor/engine';
+
+export const ORDERED_COATS: readonly CoatId[] = [
+  'black',
+  'orange',
+  'tuxedo',
+  'calico',
+  'siamese',
+  'white',
+] as const;
+
+export const ALL_CLIPS: readonly ClipName[] = [
+  'idle',
+  'walk',
+  'run',
+  'sit',
+  'loading',
+  'lieDown',
+  'sleep',
+  'wake',
+  'pawLeft',
+  'pawRight',
+  'pawBoth',
+  'spinFall',
+  'purr360',
+  'stretch',
+  'meow',
+  'roll',
+] as const;
+
+const COAT_KEY = 'cat-cursor:coat';
+const SOUND_KEY = 'cat-cursor:sound';
+const VOLUME_KEY = 'cat-cursor:volume';
+
+let cachedBaseScale: number | null = null;
+
+/**
+ * Probes the engine's native default cursor scale once so every showcase,
+ * inspector, and thumbnail scales proportionally regardless of engine units.
+ */
+export function getEngineBaseScale(): number {
+  if (cachedBaseScale !== null) return cachedBaseScale;
+  const probe = createCatController({ x: 0, y: 0 });
+  const snap = probe.update(0, 0);
+  const resolved: number =
+    typeof snap.scale === 'number' && Number.isFinite(snap.scale) && snap.scale > 0
+      ? snap.scale
+      : 1;
+  cachedBaseScale = resolved;
+  return resolved;
+}
+
+export function isValidCoat(value: string | null): value is CoatId {
+  return value !== null && (ORDERED_COATS as readonly string[]).includes(value);
+}
+
+export function loadSavedCoat(): CoatId {
+  try {
+    const raw = window.localStorage.getItem(COAT_KEY);
+    if (isValidCoat(raw)) return raw;
+  } catch {
+    // Ignore storage unavailability
+  }
+  return DEFAULT_COAT;
+}
+
+export function saveCoat(coat: CoatId): void {
+  try {
+    window.localStorage.setItem(COAT_KEY, coat);
+  } catch {
+    // Ignore storage unavailability
+  }
+}
+
+export function loadSoundEnabled(): boolean {
+  try {
+    const raw = window.localStorage.getItem(SOUND_KEY);
+    if (raw !== null) return raw === '1';
+  } catch {
+    // Ignore
+  }
+  return true;
+}
+
+export function saveSoundEnabled(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(SOUND_KEY, enabled ? '1' : '0');
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadSavedVolume(): number {
+  try {
+    const raw = window.localStorage.getItem(VOLUME_KEY);
+    if (raw !== null) {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed)) return Math.max(0, Math.min(1, parsed));
+    }
+  } catch {
+    // Ignore
+  }
+  return 0.72;
+}
+
+export function saveVolume(volume: number): void {
+  try {
+    window.localStorage.setItem(VOLUME_KEY, String(Math.max(0, Math.min(1, volume))));
+  } catch {
+    // Ignore
+  }
+}
+
+export function getCoatStyles(): CoatStyle[] {
+  return ORDERED_COATS.map((id) => getCoatStyle(id));
+}
+
+export function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+export function isFinePointer(): boolean {
+  return typeof window !== 'undefined' &&
+    window.matchMedia('(pointer: fine)').matches;
+}
+
+export function sizeCanvasHiDPI(
+  canvas: HTMLCanvasElement,
+  cssWidth: number,
+  cssHeight: number
+): CanvasRenderingContext2D | null {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+  const w = Math.max(1, Math.round(cssWidth));
+  const h = Math.max(1, Math.round(cssHeight));
+  const targetW = Math.round(w * dpr);
+  const targetH = Math.round(h * dpr);
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return ctx;
+}
+
+export function wireAudioToController(
+  controller: CatControllerInstance,
+  audio: CatAudioEngine
+): () => void {
+  const unsubs: Array<() => void> = [];
+
+  unsubs.push(
+    controller.on('hit', ({ side }) => {
+      audio.playSwat(side === 'both');
+    })
+  );
+
+  unsubs.push(
+    controller.on('meow', ({ loud }) => {
+      audio.playMeow(loud);
+    })
+  );
+
+  unsubs.push(
+    controller.on('step', ({ speed }) => {
+      const intensity = Math.max(0.2, Math.min(1, speed / 340));
+      audio.playStep(intensity);
+    })
+  );
+
+  unsubs.push(
+    controller.on('state', ({ state, prev }) => {
+      if (prev === 'purr360' && state !== 'purr360') {
+        audio.stopPurr();
+      }
+      if (state === 'purr360') {
+        audio.playPurr(2.0);
+      } else if (state === 'spinFall') {
+        audio.playDizzy();
+      } else if (state === 'roll') {
+        audio.playRoll(1);
+      } else if (state === 'wake') {
+        audio.playWake();
+      }
+    })
+  );
+
+  return () => {
+    for (const unsub of unsubs) unsub();
+  };
+}
+
+export function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  return target.isContentEditable;
+}
+
+export function isInteractiveTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  return Boolean(
+    target.closest(
+      'a, button, input, textarea, select, summary, [role="button"], [role="tab"], [data-interactive]'
+    )
+  );
+}

@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cat Cursor Playground</title>
+    <meta
+      name="description"
+      content="Interactive playground, 16-clip sprite sheet inspector, and 1:1 rig showcase for @cat-cursor/engine."
+    />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="playground-page">
+    <!-- Live full-page cat cursor overlay (active in Play view) -->
+    <canvas id="cursor-canvas" aria-hidden="true"></canvas>
+    <div id="cursor-dot" aria-hidden="true"></div>
+
+    <header class="pg-header">
+      <div class="pg-header-left">
+        <a href="./index.html" class="brand-link" id="pg-brand-logo" aria-label="Back to Cat Cursor home"></a>
+
+        <div class="view-tabs" role="tablist" aria-label="Playground views">
+          <button type="button" class="view-tab is-active" role="tab" data-view="play" aria-selected="true">
+            Play
+          </button>
+          <button type="button" class="view-tab" role="tab" data-view="sheet" aria-selected="false">
+            Sprite sheet
+          </button>
+          <button type="button" class="view-tab" role="tab" data-view="square" aria-selected="false">
+            Square
+          </button>
+        </div>
+      </div>
+
+      <div class="pg-header-right">
+        <div class="sound-control" id="sound-control">
+          <button
+            type="button"
+            class="icon-btn"
+            id="pg-sound-btn"
+            aria-label="Toggle sound"
+            title="Toggle sound"
+          ></button>
+          <div class="vol-popover" role="group" aria-label="Volume control">
+            <div class="vol-track-wrap">
+              <input
+                type="range"
+                id="vol"
+                min="0"
+                max="1"
+                step="0.01"
+                value="0.72"
+                aria-label="Sound volume"
+              />
+            </div>
+            <span class="vol-pct-label" id="vol-pct">72%</span>
+          </div>
+        </div>
+
+        <div class="coat-picker" id="pg-coat-picker" role="radiogroup" aria-label="Select cat coat"></div>
+      </div>
+    </header>
+
+    <main class="pg-main">
+      <!-- ===================== PLAY VIEW ===================== -->
+      <section id="view-play" class="pg-view is-active" aria-label="Interactive Play Workspace">
+        <div class="play-hint-bar" aria-hidden="true">
+          <span>Drag yarn or icons</span>
+          <span>·</span>
+          <span>Double-click icons</span>
+          <span>·</span>
+          <span>Right-click menu</span>
+          <span>·</span>
+          <span><kbd>Space</kbd> meow</span>
+          <span>·</span>
+          <span><kbd>1–6</kbd> coats</span>
+          <span>·</span>
+          <span><kbd>B</kbd> bones</span>
+        </div>
+
+        <canvas id="toys-canvas" aria-hidden="true"></canvas>
+        <div class="desktop-icons-layer" id="desktop-icons-layer"></div>
+
+        <div class="dock-wrap">
+          <div class="dock" id="action-dock" role="toolbar" aria-label="Cat actions"></div>
+        </div>
+      </section>
+
+      <!-- ===================== SPRITE SHEET VIEW ===================== -->
+      <section id="view-sheet" class="pg-view" aria-label="Sprite Sheet Inspector">
+        <div class="sheet-inspector">
+          <div class="inspector-stage-card">
+            <span class="inspector-stage-badge" id="sheet-stage-badge">Idle · S</span>
+            <canvas id="sheet-player-canvas"></canvas>
+          </div>
+
+          <div class="inspector-controls-card">
+            <div>
+              <div class="control-section-label">Animations (16 clips)</div>
+              <div class="clip-pills" id="sheet-clip-pills"></div>
+            </div>
+
+            <div>
+              <div class="control-section-label">Playback</div>
+              <div class="transport-row">
+                <div class="transport-btns">
+                  <button type="button" class="icon-btn" id="sheet-prev" aria-label="Previous frame" title="Previous frame"></button>
+                  <button type="button" class="icon-btn is-active" id="sheet-play-pause" aria-label="Play or pause" title="Play / Pause"></button>
+                  <button type="button" class="icon-btn" id="sheet-next" aria-label="Next frame" title="Next frame"></button>
+                </div>
+                <span class="frame-counter" id="sheet-frame-counter">01 / 16</span>
+                <input
+                  type="range"
+                  class="scrub-slider"
+                  id="sheet-scrub"
+                  min="0"
+                  max="15"
+                  step="1"
+                  value="0"
+                  aria-label="Scrub animation frame"
+                />
+              </div>
+            </div>
+
+            <div class="inspector-meta-row">
+              <div class="compass-block">
+                <div>
+                  <div class="control-section-label">Direction</div>
+                  <div class="compass-dial" id="sheet-compass" role="radiogroup" aria-label="8-direction heading">
+                    <span class="compass-center" aria-hidden="true"></span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="speed-and-bones">
+                <div>
+                  <div class="control-section-label">Speed</div>
+                  <div class="speed-pills" id="sheet-speed-pills"></div>
+                </div>
+
+                <div>
+                  <div class="control-section-label">Overlay</div>
+                  <button type="button" class="bones-toggle-btn" id="sheet-bones-toggle" aria-pressed="false"></button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="strips-section">
+          <div class="strips-header">
+            <h2 class="strips-title">All-Clips Strip Grid</h2>
+            <span class="strips-subtitle">Click any frame to jump straight to that pose in the inspector</span>
+          </div>
+          <div class="strips-list" id="sheet-strips-list"></div>
+        </div>
+      </section>
+
+      <!-- ===================== SQUARE (1:1) VIEW ===================== -->
+      <section id="view-square" class="pg-view" aria-label="Square 1:1 Showcase">
+        <div class="square-stage">
+          <div class="square-top-bar">
+            <div class="square-tabs" role="tablist" aria-label="Square stage mode">
+              <button type="button" class="square-tab is-active" role="tab" data-sq-tab="playground" aria-selected="true">
+                Playground
+              </button>
+              <button type="button" class="square-tab" role="tab" data-sq-tab="sheet" aria-selected="false">
+                Sprite sheet
+              </button>
+              <button type="button" class="square-tab" role="tab" data-sq-tab="mechanism" aria-selected="false">
+                Mechanism
+              </button>
+            </div>
+            <span class="square-badge" id="square-badge">1:1 · LIVE</span>
+          </div>
+
+          <div class="square-canvas-wrap">
+            <canvas id="square-canvas"></canvas>
+          </div>
+
+          <div class="square-bottom-bar" id="square-bottom-bar"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Frosted-Glass Desktop Context Menu -->
+    <div class="ctx-menu" id="desktop-ctx-menu" role="menu" hidden></div>
+
+    <div class="toast-pill" id="toast-pill" role="status" aria-live="polite"></div>
+
+    <script type="module" src="./src/playground.ts"></script>
+  </body>
+</html>

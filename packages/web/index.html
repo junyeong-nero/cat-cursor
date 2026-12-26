@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cat Cursor — Give your pointer a playful cat</title>
+    <meta
+      name="description"
+      content="Open-source procedural 3D-to-2D cat cursor engine. Play in the browser or run natively on Windows, macOS, and Linux."
+    />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="landing-page">
+    <!-- Live full-page cat cursor overlay -->
+    <canvas id="cursor-canvas" aria-hidden="true"></canvas>
+    <div id="cursor-dot" aria-hidden="true"></div>
+
+    <div class="landing-shell">
+      <header class="site-header">
+        <a href="./index.html" class="brand-link" id="brand-logo" aria-label="Cat Cursor Home"></a>
+
+        <nav class="site-nav" aria-label="Primary">
+          <a href="./playground.html" class="nav-link nav-link-primary">Playground</a>
+          <a
+            href="https://github.com/junyeong-nero/cat-cursor"
+            class="nav-link"
+            target="_blank"
+            rel="noopener noreferrer"
+            id="nav-github"
+          >
+            GitHub
+          </a>
+          <div class="coat-dots" id="coat-dots" role="radiogroup" aria-label="Select cat coat"></div>
+          <button
+            type="button"
+            class="icon-btn"
+            id="sound-toggle"
+            aria-label="Toggle sound"
+            title="Toggle sound (S)"
+          ></button>
+        </nav>
+      </header>
+
+      <main class="hero-main">
+        <div class="hero-grid">
+          <!-- Left Column -->
+          <section class="hero-copy" aria-labelledby="hero-heading">
+            <h1 class="hero-title" id="hero-heading">
+              Give your pointer a <span class="amber-accent">playful cat</span>
+            </h1>
+
+            <p class="hero-lead">
+              A clean-room procedural 3D-to-2D cat companion that trots after your cursor, swats on
+              click, rolls when you scroll, purrs when you pet it, and tumbles if you shake the mouse.
+            </p>
+
+            <div class="feature-card">
+              <div class="card-badge-row">
+                <span class="mit-badge">
+                  <span class="mit-badge-dot" aria-hidden="true"></span>
+                  Free · Open source (MIT)
+                </span>
+                <a href="./playground.html" class="playground-inline-link" id="card-playground-link">
+                  Try Playground
+                </a>
+              </div>
+
+              <ul class="paw-features" id="paw-features">
+                <li>
+                  <span class="paw-bullet" data-paw></span>
+                  <span>
+                    <strong>16 procedural animations</strong> — real-time 2-bone IK limbs, spline
+                    tail, and crisp SDF silhouette shading in 8 directions.
+                  </span>
+                </li>
+                <li>
+                  <span class="paw-bullet" data-paw></span>
+                  <span>
+                    <strong>6 coats &amp; live Web Audio</strong> — switch between Black, Orange,
+                    Tuxedo, Calico, Siamese, and White with synthesized purrs and meows.
+                  </span>
+                </li>
+                <li>
+                  <span class="paw-bullet" data-paw></span>
+                  <span>
+                    <strong>Browser &amp; desktop native</strong> — zero sprite sheets, lightweight
+                    transparent overlay built for Windows, macOS, and Linux.
+                  </span>
+                </li>
+              </ul>
+
+              <div class="desktop-block">
+                <div class="desktop-label-row">
+                  <span class="desktop-label">Run on desktop</span>
+                </div>
+                <div class="os-trio">
+                  <button type="button" class="os-btn" data-open-os="windows">
+                    <span data-os-icon="windows"></span>
+                    <span>Windows</span>
+                  </button>
+                  <button type="button" class="os-btn" data-open-os="macos">
+                    <span data-os-icon="macos"></span>
+                    <span>macOS</span>
+                  </button>
+                  <button type="button" class="os-btn" data-open-os="linux">
+                    <span data-os-icon="linux"></span>
+                    <span>Linux</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="card-cta-row">
+                <a href="./playground.html" class="btn-playground-cta" id="btn-playground-cta">
+                  Open Interactive Playground
+                </a>
+              </div>
+            </div>
+          </section>
+
+          <!-- Right Column: Hero Showcase -->
+          <section class="hero-showcase" aria-label="Interactive cat showcase">
+            <div
+              class="showcase-stage"
+              id="hero-stage"
+              role="button"
+              tabindex="0"
+              aria-label="Interactive cat showcase. Click to meow and cycle tricks."
+            >
+              <canvas id="hero-canvas"></canvas>
+              <div class="showcase-hud-top">
+                <span class="trick-pill">
+                  <span class="trick-pill-dot" aria-hidden="true"></span>
+                  <span id="hero-trick-label">Idle</span>
+                </span>
+                <span class="showcase-hint">Click for next trick</span>
+              </div>
+            </div>
+
+            <div class="gesture-bar" aria-label="Cursor gesture guide">
+              <span class="gesture-item">Move</span>
+              <span class="gesture-sep" aria-hidden="true">·</span>
+              <span class="gesture-item">Click</span>
+              <span class="gesture-sep" aria-hidden="true">·</span>
+              <span class="gesture-item">Scroll</span>
+              <span class="gesture-sep" aria-hidden="true">·</span>
+              <span class="gesture-item">Pet</span>
+              <span class="gesture-sep" aria-hidden="true">·</span>
+              <span class="gesture-item">Shake</span>
+              <span class="gesture-sep" aria-hidden="true">·</span>
+              <span class="gesture-item"><kbd>M</kbd> meow</span>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <footer class="site-footer">
+        <div>
+          MIT License · Open-source clean-room procedural cat cursor ·
+          <a
+            href="https://github.com/junyeong-nero/cat-cursor"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="modal-repo-link"
+            >junyeong-nero/cat-cursor</a
+          >
+        </div>
+        <div class="footer-shortcuts" aria-label="Keyboard shortcuts">
+          <span class="footer-shortcut"><kbd>M</kbd> Meow</span>
+          <span class="footer-shortcut"><kbd>C</kbd> Coat</span>
+          <span class="footer-shortcut"><kbd>P</kbd> Pause cursor</span>
+          <span class="footer-shortcut"><kbd>S</kbd> Sound</span>
+        </div>
+      </footer>
+    </div>
+
+    <!-- Desktop Setup Modal -->
+    <div
+      class="modal-backdrop"
+      id="desktop-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="modal-title"
+      aria-hidden="true"
+    >
+      <div class="modal-dialog">
+        <div class="modal-header">
+          <div>
+            <h2 class="modal-title" id="modal-title">Run Cat Cursor on Desktop</h2>
+            <p class="modal-subtitle">Transparent click-through overlay powered by @cat-cursor/engine</p>
+          </div>
+          <button
+            type="button"
+            class="icon-btn"
+            id="modal-close"
+            aria-label="Close setup modal"
+          ></button>
+        </div>
+
+        <div class="modal-os-tabs" role="tablist" aria-label="Operating system">
+          <button type="button" class="modal-os-tab" role="tab" data-modal-os="windows">
+            <span data-os-icon="windows"></span>
+            <span>Windows</span>
+          </button>
+          <button type="button" class="modal-os-tab" role="tab" data-modal-os="macos">
+            <span data-os-icon="macos"></span>
+            <span>macOS</span>
+          </button>
+          <button type="button" class="modal-os-tab" role="tab" data-modal-os="linux">
+            <span data-os-icon="linux"></span>
+            <span>Linux</span>
+          </button>
+        </div>
+
+        <div class="cmd-box">
+          <div class="cmd-box-header">
+            <span class="cmd-box-lang" id="modal-shell-label">Terminal</span>
+            <button type="button" class="copy-cmd-btn" id="copy-cmd-btn"></button>
+          </div>
+          <pre class="cmd-pre"><code id="modal-cmd-code"></code></pre>
+        </div>
+
+        <div class="modal-note" id="modal-os-note"></div>
+
+        <div class="modal-footer">
+          <span>Requires Node.js 20+ &amp; pnpm</span>
+          <a
+            href="https://github.com/junyeong-nero/cat-cursor"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="modal-repo-link"
+            >View source on GitHub</a
+          >
+        </div>
+      </div>
+    </div>
+
+    <div class="toast-pill" id="toast-pill" role="status" aria-live="polite"></div>
+
+    <script type="module" src="./src/landing.ts"></script>
+  </body>
+</html>
