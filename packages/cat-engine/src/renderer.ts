@@ -722,45 +722,26 @@ function drawSingleEye(
     return;
   }
 
-  // 4. Open / blinking big sparkling anime eyes
+  // 4. Open / blinking blank, soulless derpy cartoon eyes (zero anime catchlights!)
   const scaleY = clamp(open * (1 + crossDerp * 0.06), 0.15, 1.22);
   ctx.scale(1, scaleY);
 
   // Combined gaze + derp pupil offset:
   //   derp > 0: cross-eyed inward convergence (-side * derp)
-  //   derp < 0: outward wall-eyed drift + slight vertical asymmetry
+  //   derp < 0: outward wall-eyed drift + vertical asymmetry ("head empty")
   const rawGx =
-    clamp(pose.eyes.lookX, -1, 1) * r * 0.22 -
-    side * crossDerp * r * 0.3 +
-    side * wallDerp * r * 0.26;
+    clamp(pose.eyes.lookX, -1, 1) * r * 0.24 -
+    side * crossDerp * r * 0.34 +
+    side * wallDerp * r * 0.32;
   const rawGy =
-    clamp(-pose.eyes.lookY, -1, 1) * r * 0.17 - side * wallDerp * r * 0.14;
+    clamp(-pose.eyes.lookY, -1, 1) * r * 0.18 - side * wallDerp * r * 0.16;
   const gLen = Math.hypot(rawGx, rawGy);
-  const maxG = r * 0.32;
+  const maxG = r * 0.38;
   const gx = gLen > maxG ? (rawGx / gLen) * maxG : rawGx;
   const gy = gLen > maxG ? (rawGy / gLen) * maxG : rawGy;
 
-  // Helper for twin lively white anime catchlight sparkles
-  const drawCatchlights = (cx: number, cy: number): void => {
-    if (open <= 0.36) return;
-    const glintAlpha = smoothstep(0.36, 0.62, open);
-    ctx.save();
-    ctx.globalAlpha *= glintAlpha;
-    // Large primary upper-left sparkle
-    ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath();
-    ctx.arc(cx - r * 0.24, cy - r * 0.25, r * 0.24, 0, TAU);
-    ctx.fill();
-    // Tiny secondary lower-right glint
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
-    ctx.beginPath();
-    ctx.arc(cx + r * 0.22, cy + r * 0.22, r * 0.11, 0, TAU);
-    ctx.fill();
-    ctx.restore();
-  };
-
   if (coat.pupil === null) {
-    // Ink-black cat: glowing golden-amber ring + glossy dark boba center + twin anime sparkles
+    // Ink-black cat: bold flat amber ring + completely matte blank dark pupil (no catchlights = peak derp)
     ctx.save();
     ctx.beginPath();
     ctx.arc(0, 0, r * 0.95, 0, TAU);
@@ -768,31 +749,25 @@ function drawSingleEye(
     ctx.fill();
     ctx.clip();
 
-    // Glossy dark iris/pupil shifted with gaze & derp (clamped so glowing amber ring shines clearly)
-    const pMax = r * 0.22;
+    const pMax = r * 0.26;
     const pLen = Math.hypot(gx, gy);
     const px = pLen > pMax ? (gx / pLen) * pMax : gx;
     const py = pLen > pMax ? (gy / pLen) * pMax : gy;
-    const prX = r * lerp(0.64, 0.72, crossDerp);
-    const prY = r * lerp(0.68, 0.74, crossDerp);
+    const pr = r * lerp(0.56, 0.64, crossDerp);
 
-    ctx.fillStyle = '#09090E';
+    ctx.fillStyle = '#07070B';
     ctx.beginPath();
-    ctx.ellipse(px, py, prX, prY, 0, 0, TAU);
+    ctx.arc(px, py, pr, 0, TAU);
     ctx.fill();
-
-    // Twin crisp white anime catchlight sparkles
-    drawCatchlights(px, py);
     ctx.restore();
 
-    // Crisp glowing amber outer rim so the ring pops at 0.9x cursor scale
     ctx.strokeStyle = eyeColor;
     ctx.lineWidth = strokeW * 0.72;
     ctx.beginPath();
     ctx.arc(0, 0, r * 0.92, 0, TAU);
     ctx.stroke();
   } else {
-    // Colored anime iris + plump boba pupil + lower glass sheen + twin sparkles
+    // Flat cartoon iris + round blank button pupil (zero highlights or shine = pure head-empty derp)
     ctx.save();
     ctx.beginPath();
     ctx.arc(0, 0, r * 0.94, 0, TAU);
@@ -800,35 +775,19 @@ function drawSingleEye(
     ctx.fill();
     ctx.clip();
 
-    // Subtle soft lower-iris anime bounce light
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
-    ctx.beginPath();
-    ctx.ellipse(0, r * 0.44, r * 0.68, r * 0.38, 0, 0, TAU);
-    ctx.fill();
-
-    // Cute plump anime cat pupil (widens into goofy boba eye on positive derp)
-    const pupilRx = r * lerp(0.49, 0.62, crossDerp);
-    const pupilRy = r * lerp(0.62, 0.67, crossDerp);
+    const pupilRx = r * lerp(0.41, 0.54, crossDerp);
+    const pupilRy = r * lerp(0.45, 0.56, crossDerp);
     ctx.fillStyle = coat.pupil;
     ctx.beginPath();
     ctx.ellipse(gx, gy, pupilRx, pupilRy, 0, 0, TAU);
     ctx.fill();
-
-    // Twin crisp white anime catchlight sparkles
-    drawCatchlights(gx, gy);
     ctx.restore();
 
-    // Crisp outer eyelid contour + slightly thicker upper anime lash arc
+    // Clean flat outline around the eye
     ctx.strokeStyle = coat.lid;
-    ctx.lineWidth = strokeW * 0.88;
+    ctx.lineWidth = strokeW * 0.9;
     ctx.beginPath();
     ctx.arc(0, 0, r * 0.94, 0, TAU);
-    ctx.stroke();
-
-    ctx.lineWidth = strokeW * 1.25;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.95, Math.PI * 1.12, Math.PI * 1.88);
     ctx.stroke();
   }
 
