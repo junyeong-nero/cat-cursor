@@ -316,9 +316,9 @@ function buildGeometry(
 
   const { transform, spineMid, neckControl, tailRadius, headPoint } = skeleton.internal;
 
-  // 1. Torso: Spine (6 spheres, chest at index 5) + Neck (3 spheres)
+  // 1. Torso: Plush rounded chibi spine (6 spheres, chest at index 5) + Neck (3 spheres)
   const spineT = [-0.1, 0.12, 0.34, 0.56, 0.78, 1.0];
-  const spineR = [10.6, 11.4, 10.6, 10.3, 10.8, 11.4];
+  const spineR = [11.6, 12.6, 12.0, 11.8, 12.1, 12.4];
   let prevIdx = -1;
   for (let i = 0; i < spineT.length; i++) {
     const t = spineT[i];
@@ -336,7 +336,7 @@ function buildGeometry(
   }
 
   const neckT = [0.28, 0.56, 0.82];
-  const neckR = [9.5, 8.6, 8.0];
+  const neckR = [10.4, 9.6, 9.0];
   for (let i = 0; i < neckT.length; i++) {
     const pos = quadBezier3(skeleton.chest, neckControl, skeleton.head, neckT[i]);
     const idx = pushSphere(pos, neckR[i], PART_TORSO, GROUP_TORSO);
@@ -344,14 +344,14 @@ function buildGeometry(
     prevIdx = idx;
   }
 
-  // 2. 4 IK Legs + Foot Ellipsoids
+  // 2. 4 IK Legs + Chubby Mochi Paw Ellipsoids (visual radii only; IK bone lengths unchanged)
   const upAxis = transform.dir({ x: 0, y: 1, z: 0 });
   const addLeg = (leg: SolvedLeg, partMask: number): void => {
-    const hipR = leg.front ? 5.2 : 6.0;
-    const midUpR = leg.front ? 4.3 : 4.9;
-    const kneeR = leg.front ? 3.7 : 4.0;
-    const midLowR = leg.front ? 3.3 : 3.5;
-    const pawR = 3.25;
+    const hipR = leg.front ? 5.9 : 6.8;
+    const midUpR = leg.front ? 5.0 : 5.7;
+    const kneeR = leg.front ? 4.4 : 4.8;
+    const midLowR = leg.front ? 4.0 : 4.3;
+    const pawR = 3.85;
 
     const i0 = pushSphere(leg.hip, hipR, partMask, GROUP_LIMBS);
     const i1 = pushSphere(lerp3(leg.hip, leg.knee, 0.5), midUpR, partMask, GROUP_LIMBS);
@@ -372,13 +372,13 @@ function buildGeometry(
       fSide,
       fUp,
       fFwd,
-      3.0,
-      2.55,
       3.55,
+      2.95,
+      3.9,
       partMask,
       GROUP_LIMBS
     );
-    const i6 = pushSphere(leg.toe, 2.45, partMask, GROUP_LIMBS);
+    const i6 = pushSphere(leg.toe, 2.95, partMask, GROUP_LIMBS);
 
     pairs.push(
       { a: i0, b: i1, group: GROUP_LIMBS },
@@ -435,24 +435,24 @@ function buildGeometry(
   pairs.push({ a: skullIdx, b: skullIdx, group: GROUP_HEAD });
 
   const cheekL = pushEllipsoid(
-    headPoint(-11.8, -5.2, 4.0),
+    headPoint(-13.0, -5.8, 4.6),
     hx,
     hy,
     hz,
-    7.4 * hs,
-    5.8 * hs,
-    6.6 * hs,
+    8.6 * hs,
+    6.8 * hs,
+    7.6 * hs,
     PART_HEAD,
     GROUP_HEAD
   );
   const cheekR = pushEllipsoid(
-    headPoint(11.8, -5.2, 4.0),
+    headPoint(13.0, -5.8, 4.6),
     hx,
     hy,
     hz,
-    7.4 * hs,
-    5.8 * hs,
-    6.6 * hs,
+    8.6 * hs,
+    6.8 * hs,
+    7.6 * hs,
     PART_HEAD,
     GROUP_HEAD
   );
@@ -481,9 +481,9 @@ function buildGeometry(
 
     // 5 cross-sections from wide base to crisp pointed tip
     const tList = [0.0, 0.25, 0.52, 0.78, 1.0];
-    const rSide = [7.4, 5.9, 4.2, 2.35, 0.9];
-    const rUp = [3.1, 2.5, 2.0, 1.5, 0.85];
-    const rFront = [4.5, 3.5, 2.6, 1.65, 0.85];
+    const rSide = [8.2, 6.6, 4.7, 2.65, 1.05];
+    const rUp = [3.3, 2.65, 2.1, 1.55, 0.95];
+    const rFront = [4.9, 3.8, 2.8, 1.75, 0.95];
 
     let prevEar = -1;
     for (let i = 0; i < tList.length; i++) {
@@ -520,7 +520,7 @@ function evaluateGroupPairs(
   minY: number,
   step: number
 ): void {
-  const pad = 9.5;
+  const pad = 10.5;
   const invStep = 1 / step;
 
   for (let p = 0; p < pairs.length; p++) {
@@ -898,7 +898,7 @@ export function buildCatSdf(
     if (e.sy + e.boundY > maxY) maxY = e.sy + e.boundY;
   }
 
-  const margin = 13.5;
+  const margin = 14.5;
   const gridMinX = minX - margin;
   const gridMinY = minY - margin;
   const gridMaxX = maxX + margin;

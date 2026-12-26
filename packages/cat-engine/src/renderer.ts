@@ -544,13 +544,13 @@ function drawCoatPatterns(
         faceMask.px,
         faceMask.py
       );
-      const grad = ctx.createRadialGradient(0, 0.5, 4.5, 0, 0.5, 16.5);
+      const grad = ctx.createRadialGradient(0, 0.5, 5.0, 0, 0.5, 18.5);
       grad.addColorStop(0, point);
       grad.addColorStop(0.62, point);
       grad.addColorStop(1, 'rgba(68, 50, 38, 0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.ellipse(0, 0.5, 16.5, 13.5, 0, 0, TAU);
+      ctx.ellipse(0, 0.5, 18.5, 15.2, 0, 0, TAU);
       ctx.fill();
       ctx.restore();
     }
@@ -625,39 +625,50 @@ function drawSingleEye(
   side: -1 | 1,
   eyeColor: string
 ): void {
-  const r = CAT_DIMENSIONS.eyeRadius;
+  const derp = clamp(pose.eyes.derp, -1, 1);
+  const crossDerp = Math.max(0, derp);
+  const wallDerp = Math.max(0, -derp);
+
+  // Boba widening when cross-eyed; subtle comedic size asymmetry when wall-eyed
+  const r =
+    CAT_DIMENSIONS.eyeRadius *
+    (1 + crossDerp * 0.08 + side * wallDerp * 0.045);
   const strokeW = CAT_DIMENSIONS.eyeStroke;
-  const open = clamp(pose.eyes.open, 0, 1.2);
+  const open = clamp(pose.eyes.open, 0, 1.25);
   const happy = clamp(pose.eyes.happy, 0, 1);
   const dizzy = clamp(pose.eyes.dizzy, 0, 1);
   const darkFur = coat.id === 'black' || coat.id === 'tuxedo';
 
-  // 1. Dizzy spirals
+  // 1. Bold counter-rotating cartoon dizzy spirals (@ @)
   if (dizzy > 0.05) {
     ctx.save();
     ctx.globalAlpha *= dizzy;
 
-    // Backing disc on light coats for razor-sharp readability
+    // Backing disc for crisp cartoon readability at both 0.9x and 4x
+    ctx.fillStyle = darkFur ? 'rgba(10, 10, 14, 0.92)' : coat.eye;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.96, 0, TAU);
+    ctx.fill();
+
     if (!darkFur) {
-      ctx.fillStyle = coat.eye;
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 0.96, 0, TAU);
-      ctx.fill();
+      ctx.strokeStyle = coat.lid;
+      ctx.lineWidth = strokeW * 0.7;
+      ctx.stroke();
     }
 
     const spinDir = side;
-    const rot = pose.eyes.phase * 4.8 * spinDir;
+    const rot = pose.eyes.phase * 5.2 * spinDir;
     ctx.rotate(rot);
     ctx.strokeStyle = darkFur ? eyeColor : coat.lid;
-    ctx.lineWidth = strokeW * 1.15;
+    ctx.lineWidth = strokeW * 1.28;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    const turns = 2.25;
-    const steps = 32;
+    const turns = 2.3;
+    const steps = 34;
     for (let i = 0; i <= steps; i++) {
       const u = i / steps;
       const a = u * turns * TAU;
-      const rad = u * r * 0.95;
+      const rad = u * r * 0.92;
       const x = Math.cos(a) * rad;
       const y = Math.sin(a) * rad;
       if (i === 0) ctx.moveTo(x, y);
@@ -668,16 +679,17 @@ function drawSingleEye(
     if (dizzy >= 0.95) return;
   }
 
-  // 2. Happy ^ ^ smiling arcs
+  // 2. Thick, bouncy, joyful happy (^ ^) arches
   if (happy > 0.05) {
     ctx.save();
     ctx.globalAlpha *= happy * (1 - dizzy);
     ctx.strokeStyle = darkFur ? eyeColor : coat.lid;
-    ctx.lineWidth = strokeW * 1.45;
+    ctx.lineWidth = strokeW * 1.65;
     ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.moveTo(-r * 0.88, r * 0.25);
-    ctx.quadraticCurveTo(0, -r * 0.88, r * 0.88, r * 0.25);
+    ctx.moveTo(-r * 0.86, r * 0.28);
+    ctx.quadraticCurveTo(0, -r * 0.96, r * 0.86, r * 0.28);
     ctx.stroke();
     ctx.restore();
     if (happy >= 0.95) return;
@@ -689,72 +701,134 @@ function drawSingleEye(
   ctx.save();
   ctx.globalAlpha *= baseAlpha;
 
-  // 3. Closed / sleeping eyelid curve
+  // 3. Peaceful closed / sleeping curved arcs (u u) with tiny outer lash
   if (open <= 0.14) {
     ctx.strokeStyle = darkFur ? eyeColor : coat.lid;
-    ctx.globalAlpha *= darkFur ? 0.72 : 0.85;
-    ctx.lineWidth = strokeW * 1.15;
+    ctx.globalAlpha *= darkFur ? 0.84 : 0.9;
+    ctx.lineWidth = strokeW * 1.28;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(-r * 0.82, 0.2);
-    ctx.quadraticCurveTo(0, r * 0.45, r * 0.82, 0.2);
+    ctx.moveTo(-r * 0.78, -r * 0.06);
+    ctx.quadraticCurveTo(0, r * 0.56, r * 0.78, -r * 0.06);
+    ctx.stroke();
+
+    // Cute tiny outer corner lash flick
+    ctx.lineWidth = strokeW * 0.85;
+    ctx.beginPath();
+    ctx.moveTo(side * r * 0.72, -r * 0.02);
+    ctx.lineTo(side * r * 0.96, -r * 0.24);
     ctx.stroke();
     ctx.restore();
     return;
   }
 
-  // 4. Open / blinking eye
-  const scaleY = clamp(open, 0.15, 1.15);
+  // 4. Open / blinking big sparkling anime eyes
+  const scaleY = clamp(open * (1 + crossDerp * 0.06), 0.15, 1.22);
   ctx.scale(1, scaleY);
 
+  // Combined gaze + derp pupil offset:
+  //   derp > 0: cross-eyed inward convergence (-side * derp)
+  //   derp < 0: outward wall-eyed drift + slight vertical asymmetry
+  const rawGx =
+    clamp(pose.eyes.lookX, -1, 1) * r * 0.22 -
+    side * crossDerp * r * 0.3 +
+    side * wallDerp * r * 0.26;
+  const rawGy =
+    clamp(-pose.eyes.lookY, -1, 1) * r * 0.17 - side * wallDerp * r * 0.14;
+  const gLen = Math.hypot(rawGx, rawGy);
+  const maxG = r * 0.32;
+  const gx = gLen > maxG ? (rawGx / gLen) * maxG : rawGx;
+  const gy = gLen > maxG ? (rawGy / gLen) * maxG : rawGy;
+
+  // Helper for twin lively white anime catchlight sparkles
+  const drawCatchlights = (cx: number, cy: number): void => {
+    if (open <= 0.36) return;
+    const glintAlpha = smoothstep(0.36, 0.62, open);
+    ctx.save();
+    ctx.globalAlpha *= glintAlpha;
+    // Large primary upper-left sparkle
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(cx - r * 0.24, cy - r * 0.25, r * 0.24, 0, TAU);
+    ctx.fill();
+    // Tiny secondary lower-right glint
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+    ctx.beginPath();
+    ctx.arc(cx + r * 0.22, cy + r * 0.22, r * 0.11, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  };
+
   if (coat.pupil === null) {
-    // Iconic ink-black cat glowing amber ring eyes
-    ctx.fillStyle = coat.lid;
+    // Ink-black cat: glowing golden-amber ring + glossy dark boba center + twin anime sparkles
+    ctx.save();
     ctx.beginPath();
-    ctx.arc(0, 0, r * 0.92, 0, TAU);
-    ctx.fill();
-
-    ctx.strokeStyle = eyeColor;
-    ctx.lineWidth = strokeW * 1.45;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.86, 0, TAU);
-    ctx.stroke();
-
-    // Subtle specular glint on the amber ring
-    if (open > 0.45) {
-      ctx.fillStyle = '#FFF6D8';
-      ctx.beginPath();
-      ctx.arc(-r * 0.36, -r * 0.36, 0.95, 0, TAU);
-      ctx.fill();
-    }
-  } else {
-    // Filled colored iris + dark lid + feline slit/oval pupil + specular highlight
+    ctx.arc(0, 0, r * 0.95, 0, TAU);
     ctx.fillStyle = eyeColor;
+    ctx.fill();
+    ctx.clip();
+
+    // Glossy dark iris/pupil shifted with gaze & derp (clamped so glowing amber ring shines clearly)
+    const pMax = r * 0.22;
+    const pLen = Math.hypot(gx, gy);
+    const px = pLen > pMax ? (gx / pLen) * pMax : gx;
+    const py = pLen > pMax ? (gy / pLen) * pMax : gy;
+    const prX = r * lerp(0.64, 0.72, crossDerp);
+    const prY = r * lerp(0.68, 0.74, crossDerp);
+
+    ctx.fillStyle = '#09090E';
     ctx.beginPath();
-    ctx.arc(0, 0, r * 0.92, 0, TAU);
+    ctx.ellipse(px, py, prX, prY, 0, 0, TAU);
     ctx.fill();
 
-    // Vertical feline pupil shifted gently by gaze
-    const gx = clamp(pose.eyes.lookX, -1, 1) * r * 0.24;
-    const gy = clamp(-pose.eyes.lookY, -1, 1) * r * 0.18;
+    // Twin crisp white anime catchlight sparkles
+    drawCatchlights(px, py);
+    ctx.restore();
+
+    // Crisp glowing amber outer rim so the ring pops at 0.9x cursor scale
+    ctx.strokeStyle = eyeColor;
+    ctx.lineWidth = strokeW * 0.72;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.92, 0, TAU);
+    ctx.stroke();
+  } else {
+    // Colored anime iris + plump boba pupil + lower glass sheen + twin sparkles
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.94, 0, TAU);
+    ctx.fillStyle = eyeColor;
+    ctx.fill();
+    ctx.clip();
+
+    // Subtle soft lower-iris anime bounce light
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.44, r * 0.68, r * 0.38, 0, 0, TAU);
+    ctx.fill();
+
+    // Cute plump anime cat pupil (widens into goofy boba eye on positive derp)
+    const pupilRx = r * lerp(0.49, 0.62, crossDerp);
+    const pupilRy = r * lerp(0.62, 0.67, crossDerp);
     ctx.fillStyle = coat.pupil;
     ctx.beginPath();
-    ctx.ellipse(gx, gy, r * 0.34, r * 0.62, 0, 0, TAU);
+    ctx.ellipse(gx, gy, pupilRx, pupilRy, 0, 0, TAU);
     ctx.fill();
 
-    // Crisp catchlight dot
-    if (open > 0.4) {
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      ctx.arc(gx - r * 0.24, gy - r * 0.28, r * 0.19, 0, TAU);
-      ctx.fill();
-    }
+    // Twin crisp white anime catchlight sparkles
+    drawCatchlights(gx, gy);
+    ctx.restore();
 
-    // Crisp outer eyelid contour
+    // Crisp outer eyelid contour + slightly thicker upper anime lash arc
     ctx.strokeStyle = coat.lid;
-    ctx.lineWidth = strokeW * 0.9;
+    ctx.lineWidth = strokeW * 0.88;
     ctx.beginPath();
-    ctx.arc(0, 0, r * 0.93, 0, TAU);
+    ctx.arc(0, 0, r * 0.94, 0, TAU);
+    ctx.stroke();
+
+    ctx.lineWidth = strokeW * 1.25;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.95, Math.PI * 1.12, Math.PI * 1.88);
     ctx.stroke();
   }
 
@@ -770,24 +844,100 @@ function drawFaceDecals(
 ): void {
   const lookAz = clamp(pose.eyes.lookX, -1, 1) * 0.14;
   const lookEl = clamp(pose.eyes.lookY, -1, 1) * 0.11;
+  const derp = clamp(pose.eyes.derp, -1, 1);
+  const crossDerp = Math.max(0, derp);
+  const wallDerp = Math.max(0, -derp);
+  const darkFace =
+    coat.id === 'black' || coat.id === 'siamese';
 
-  // 1. Eyes (left & right on skull surface)
-  const eyeConfigs: Array<{ side: -1 | 1; az: number; color: string }> = [
-    { side: -1, az: -CAT_DIMENSIONS.eyeAz + lookAz, color: coat.eye },
+  // 0. Anime Cheek Blush Pads (+ diagonal /// hash strokes when blush > 0.55)
+  const blush = clamp(pose.fx.blush, 0, 1);
+  if (blush > 0.02) {
+    for (const side of [-1, 1] as const) {
+      const bFrame = computeSkullDecalFrame(
+        skeleton,
+        side * 0.72 + lookAz * 0.2,
+        -0.14
+      );
+      const bFaceAlpha = smoothstep(0.05, 0.36, bFrame.facing);
+      if (bFaceAlpha <= 0.01) continue;
+
+      const occluderDepth = scene.sampleDepthAt(
+        bFrame.px,
+        bFrame.py,
+        PART_HEAD | PART_EAR
+      );
+      if (occluderDepth > bFrame.depth + 2.8) continue;
+
+      ctx.save();
+      ctx.globalAlpha = bFaceAlpha;
+      ctx.transform(
+        bFrame.ux,
+        bFrame.uy,
+        bFrame.vx,
+        bFrame.vy,
+        bFrame.px,
+        bFrame.py
+      );
+
+      const padOpacity = (darkFace ? 0.58 : 0.48) * blush;
+      const rx = 5.4;
+      const ry = 3.2;
+
+      ctx.save();
+      ctx.scale(1, ry / rx);
+      const grad = ctx.createRadialGradient(0, 0, rx * 0.15, 0, 0, rx);
+      grad.addColorStop(0, `rgba(255, 118, 146, ${padOpacity.toFixed(3)})`);
+      grad.addColorStop(0.6, `rgba(255, 118, 146, ${(padOpacity * 0.65).toFixed(3)})`);
+      grad.addColorStop(1, 'rgba(255, 118, 146, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+
+      // Cute anime diagonal blush hash strokes (///) on high blush
+      if (blush > 0.55) {
+        const hashAlpha = smoothstep(0.55, 0.85, blush) * 0.82;
+        ctx.strokeStyle = `rgba(255, 92, 128, ${hashAlpha.toFixed(3)})`;
+        ctx.lineWidth = 1.05;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (const ox of [-2.1, 0, 2.1]) {
+          ctx.moveTo(ox - 0.65, 1.35);
+          ctx.lineTo(ox + 0.65, -1.35);
+        }
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+  }
+
+  // 1. Eyes (left & right on skull surface with derp shift)
+  const eyeConfigs: Array<{
+    side: -1 | 1;
+    az: number;
+    el: number;
+    color: string;
+  }> = [
+    {
+      side: -1,
+      az: -CAT_DIMENSIONS.eyeAz + lookAz + crossDerp * 0.048 - wallDerp * 0.062,
+      el: CAT_DIMENSIONS.eyeEl + lookEl - wallDerp * 0.045,
+      color: coat.eye,
+    },
     {
       side: 1,
-      az: CAT_DIMENSIONS.eyeAz + lookAz,
+      az: CAT_DIMENSIONS.eyeAz + lookAz - crossDerp * 0.048 + wallDerp * 0.062,
+      el: CAT_DIMENSIONS.eyeEl + lookEl + wallDerp * 0.045,
       color: coat.eyeSecondary ?? coat.eye,
     },
   ];
 
   for (let i = 0; i < eyeConfigs.length; i++) {
     const cfg = eyeConfigs[i];
-    const frame = computeSkullDecalFrame(
-      skeleton,
-      cfg.az,
-      CAT_DIMENSIONS.eyeEl + lookEl
-    );
+    const frame = computeSkullDecalFrame(skeleton, cfg.az, cfg.el);
     const faceAlpha = smoothstep(0.06, 0.36, frame.facing);
     if (faceAlpha <= 0.01) continue;
 
@@ -806,10 +956,124 @@ function drawFaceDecals(
     ctx.restore();
   }
 
-  // 2. Open mouth with pink tongue & twin white fangs
+  // 2. Cute Button Nose, Goofy Blep Tongue & Crisp Mini :3 Muzzle
   const mouthOpen = clamp(pose.mouth.open, 0, 1.25);
-  if (mouthOpen > 0.025) {
-    const mFrame = computeSkullDecalFrame(skeleton, lookAz * 0.45, -0.34);
+  const blep = clamp(pose.mouth.blep, 0, 1);
+  const muzzleFrame = computeSkullDecalFrame(skeleton, lookAz * 0.35, -0.17);
+  const muzzleAlpha = smoothstep(0.14, 0.42, muzzleFrame.facing);
+  if (muzzleAlpha > 0.01) {
+    const occluderDepth = scene.sampleDepthAt(
+      muzzleFrame.px,
+      muzzleFrame.py,
+      PART_HEAD | PART_EAR
+    );
+    if (occluderDepth <= muzzleFrame.depth + 2.8) {
+      ctx.save();
+      ctx.globalAlpha = muzzleAlpha;
+      ctx.transform(
+        muzzleFrame.ux,
+        muzzleFrame.uy,
+        muzzleFrame.vx,
+        muzzleFrame.vy,
+        muzzleFrame.px,
+        muzzleFrame.py
+      );
+
+      // 2a. Goofy blep tongue poking right out beneath the :3 mouth
+      if (blep > 0.04 && mouthOpen < 0.35) {
+        const blepFade = blep * (1 - smoothstep(0.16, 0.35, mouthOpen));
+        if (blepFade > 0.02) {
+          const wobble = Math.sin(pose.fx.phase * 7.5) * 0.14 * blep;
+          const tw = lerp(2.0, 3.35, blep);
+          const th = lerp(1.6, 5.4, blep);
+
+          ctx.save();
+          ctx.globalAlpha *= smoothstep(0.04, 0.2, blepFade);
+          ctx.translate(0, 1.65);
+          ctx.rotate(wobble);
+
+          ctx.beginPath();
+          ctx.moveTo(-tw * 0.82, 0);
+          ctx.bezierCurveTo(-tw * 1.08, th * 0.56, -tw * 0.84, th, 0, th);
+          ctx.bezierCurveTo(tw * 0.84, th, tw * 1.08, th * 0.56, tw * 0.82, 0);
+          ctx.closePath();
+
+          ctx.fillStyle = '#F6879A';
+          ctx.fill();
+          ctx.strokeStyle = '#B8455C';
+          ctx.lineWidth = 1.05;
+          ctx.lineJoin = 'round';
+          ctx.stroke();
+
+          // Cute tiny center crease line on the blep tongue
+          ctx.strokeStyle = '#C7516A';
+          ctx.lineWidth = 0.82;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(0, 0.45);
+          ctx.lineTo(0, th * 0.64);
+          ctx.stroke();
+
+          // Subtle glossy tongue shine dot
+          ctx.fillStyle = 'rgba(255, 226, 234, 0.65)';
+          ctx.beginPath();
+          ctx.ellipse(-tw * 0.32, th * 0.48, tw * 0.18, th * 0.14, -0.25, 0, TAU);
+          ctx.fill();
+
+          ctx.restore();
+        }
+      }
+
+      // 2b. Crisp mini :3 (ω) smile curve when mouth is closed
+      if (mouthOpen <= 0.06) {
+        const smileStroke =
+          coat.id === 'black'
+            ? 'rgba(235, 196, 134, 0.82)'
+            : coat.id === 'siamese'
+              ? 'rgba(224, 195, 178, 0.78)'
+              : coat.id === 'tuxedo'
+                ? '#23232C'
+                : coat.lid;
+        ctx.strokeStyle = smileStroke;
+        ctx.lineWidth = 1.25;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        // Tiny stem under nose
+        ctx.moveTo(0, 0.65);
+        ctx.lineTo(0, 1.95);
+        // Left & right cute :3 cheek arcs
+        ctx.moveTo(0, 1.9);
+        ctx.quadraticCurveTo(-1.95, 3.75, -3.7, 1.65);
+        ctx.moveTo(0, 1.9);
+        ctx.quadraticCurveTo(1.95, 3.75, 3.7, 1.65);
+        ctx.stroke();
+      }
+
+      // 2c. Tiny adorable rounded triangle button nose
+      const noseColor = darkFace ? '#D98594' : '#F49AA8';
+      ctx.fillStyle = noseColor;
+      ctx.beginPath();
+      ctx.moveTo(0, 1.05);
+      ctx.quadraticCurveTo(-1.75, 0.1, -1.65, -0.82);
+      ctx.quadraticCurveTo(0, -1.32, 1.65, -0.82);
+      ctx.quadraticCurveTo(1.75, 0.1, 0, 1.05);
+      ctx.closePath();
+      ctx.fill();
+
+      // Tiny glossy nose highlight dot
+      ctx.fillStyle = 'rgba(255, 240, 244, 0.62)';
+      ctx.beginPath();
+      ctx.arc(-0.48, -0.5, 0.4, 0, TAU);
+      ctx.fill();
+
+      ctx.restore();
+    }
+  }
+
+  // 3. Big Cartoony Open Mouth with bright pink tongue & twin white fangs
+  if (mouthOpen > 0.06) {
+    const mFrame = computeSkullDecalFrame(skeleton, lookAz * 0.4, -0.33);
     const mAlpha = smoothstep(0.08, 0.36, mFrame.facing);
     if (mAlpha > 0.01) {
       const occluderDepth = scene.sampleDepthAt(
@@ -829,60 +1093,71 @@ function drawFaceDecals(
           mFrame.py
         );
 
-        const mw = 4.6 + mouthOpen * 2.4;
-        const mh = 1.4 + mouthOpen * 5.2;
+        const openAmt = smoothstep(0.06, 0.18, mouthOpen) * mouthOpen;
+        const mw = 5.4 + openAmt * 3.0;
+        const mh = 2.0 + openAmt * 6.0;
 
-        // Rounded triangular / D-shaped open cat mouth
+        // Rounder cartoon cat-mouth (:D / w-top lip) silhouette
         ctx.beginPath();
-        ctx.moveTo(-mw, -mh * 0.32);
-        ctx.quadraticCurveTo(0, -mh * 0.52, mw, -mh * 0.32);
-        ctx.quadraticCurveTo(mw * 0.85, mh * 0.92, 0, mh);
-        ctx.quadraticCurveTo(-mw * 0.85, mh * 0.92, -mw, -mh * 0.32);
+        ctx.moveTo(-mw, -mh * 0.26);
+        ctx.quadraticCurveTo(-mw * 0.45, -mh * 0.48, 0, -mh * 0.34);
+        ctx.quadraticCurveTo(mw * 0.45, -mh * 0.48, mw, -mh * 0.26);
+        ctx.bezierCurveTo(mw * 0.96, mh * 0.78, mw * 0.5, mh * 1.06, 0, mh * 1.06);
+        ctx.bezierCurveTo(-mw * 0.5, mh * 1.06, -mw * 0.96, mh * 0.78, -mw, -mh * 0.26);
         ctx.closePath();
 
         ctx.fillStyle = coat.mouth;
         ctx.fill();
 
-        // Clipped interior details: cute pink tongue + twin white fangs
+        // Clipped interior details: bright pink tongue + twin white fangs
         ctx.save();
         ctx.clip();
 
-        // Pink rounded tongue at lower mouth
-        ctx.fillStyle = coat.tongue;
+        // Plump bright pink tongue at lower mouth
+        ctx.fillStyle = '#F6879A';
         ctx.beginPath();
-        ctx.ellipse(0, mh * 0.68, mw * 0.58, mh * 0.52, 0, 0, TAU);
+        ctx.ellipse(0, mh * 0.72, mw * 0.62, mh * 0.54, 0, 0, TAU);
         ctx.fill();
 
-        // Twin little white fangs poking down from upper lip
-        if (mouthOpen > 0.18) {
-          const fangLen = clamp((mouthOpen - 0.15) * 2.8, 0.5, 2.5);
-          ctx.fillStyle = '#FAFAFA';
+        // Subtle highlight on tongue
+        ctx.fillStyle = 'rgba(255, 224, 232, 0.5)';
+        ctx.beginPath();
+        ctx.ellipse(-mw * 0.18, mh * 0.55, mw * 0.22, mh * 0.14, -0.2, 0, TAU);
+        ctx.fill();
+
+        // Two cute little white fangs poking down from upper lip
+        if (mouthOpen > 0.14) {
+          const fangLen = clamp((mouthOpen - 0.12) * 3.1, 0.8, 2.8);
+          ctx.fillStyle = '#FFFFFF';
           for (const s of [-1, 1] as const) {
             const fx = s * mw * 0.46;
-            const fy = -mh * 0.36;
+            const fy = -mh * 0.34;
             ctx.beginPath();
-            ctx.moveTo(fx - 1.15, fy);
-            ctx.lineTo(fx + 1.15, fy);
-            ctx.lineTo(fx, fy + fangLen);
+            ctx.moveTo(fx - 1.35, fy);
+            ctx.lineTo(fx + 1.35, fy);
+            ctx.quadraticCurveTo(fx + 0.35, fy + fangLen * 0.95, fx, fy + fangLen);
+            ctx.quadraticCurveTo(fx - 0.35, fy + fangLen * 0.95, fx - 1.35, fy);
             ctx.closePath();
             ctx.fill();
           }
         }
         ctx.restore();
 
-        // Subtle crisp outline on light coats
-        if (coat.id !== 'black' && coat.id !== 'tuxedo') {
-          ctx.strokeStyle = coat.lid;
-          ctx.lineWidth = 0.85;
-          ctx.stroke();
-        }
+        // Crisp cartoon outline around open mouth
+        ctx.strokeStyle =
+          coat.id === 'black' || coat.id === 'tuxedo'
+            ? 'rgba(255, 210, 218, 0.32)'
+            : coat.lid;
+        ctx.lineWidth = 1.05;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
 
         ctx.restore();
       }
     }
   }
 
-  // 3. 8-Spoke Forehead Loading Spinner
+  // 4. 8-Spoke Forehead Loading Spinner
   const spinnerAlpha = clamp(pose.spinner.alpha, 0, 1);
   if (spinnerAlpha > 0.01) {
     const sFrame = computeSkullDecalFrame(skeleton, 0, CAT_DIMENSIONS.spinnerEl);
@@ -1148,7 +1423,7 @@ function drawRimHighlights(
     const { leg, mask } = legDefs[i];
     drawChainCrease(
       [leg.hip, lerp3(leg.hip, leg.knee, 0.5), leg.knee, lerp3(leg.knee, leg.paw, 0.5), leg.paw, leg.foot],
-      [leg.front ? 5.0 : 5.7, 4.4, 3.8, 3.4, 3.2, 3.0],
+      [leg.front ? 5.7 : 6.5, 5.0, 4.4, 4.0, 3.8, 3.5],
       mask
     );
   }
@@ -1193,7 +1468,7 @@ function drawFourPointStar(
   ctx.beginPath();
   for (let i = 0; i < 8; i++) {
     const a = (i * TAU) / 8;
-    const r = i % 2 === 0 ? radius : radius * 0.38;
+    const r = i % 2 === 0 ? radius : radius * 0.36;
     const px = Math.cos(a) * r;
     const py = Math.sin(a) * r;
     if (i === 0) ctx.moveTo(px, py);
@@ -1201,17 +1476,23 @@ function drawFourPointStar(
   }
   ctx.closePath();
 
+  // Crisp sticker halo
   ctx.strokeStyle = STICKER_OUTLINE_COLOR;
-  ctx.lineWidth = 2.4;
+  ctx.lineWidth = 3.2;
   ctx.lineJoin = 'round';
   ctx.stroke();
 
-  ctx.fillStyle = '#F5BE3A';
+  // Punchy cartoon gold-amber rim + bright sunny fill
+  ctx.fillStyle = '#FFD43B';
   ctx.fill();
+  ctx.strokeStyle = '#C87A0A';
+  ctx.lineWidth = 0.95;
+  ctx.stroke();
 
-  ctx.fillStyle = '#FFF7DB';
+  // Gleaming white sparkle core
+  ctx.fillStyle = '#FFFDF0';
   ctx.beginPath();
-  ctx.arc(0, 0, radius * 0.24, 0, TAU);
+  ctx.arc(0, 0, radius * 0.25, 0, TAU);
   ctx.fill();
   ctx.restore();
 }
@@ -1231,20 +1512,177 @@ function drawHeart(
   ctx.scale(size, size);
 
   ctx.beginPath();
-  ctx.moveTo(0, 0.36);
-  ctx.bezierCurveTo(-0.08, -0.1, -0.95, -0.1, -0.95, -0.58);
-  ctx.bezierCurveTo(-0.95, -1.02, -0.32, -1.08, 0, -0.62);
-  ctx.bezierCurveTo(0.32, -1.08, 0.95, -1.02, 0.95, -0.58);
-  ctx.bezierCurveTo(0.95, -0.1, 0.08, -0.1, 0, 0.36);
+  ctx.moveTo(0, 0.42);
+  ctx.bezierCurveTo(-0.1, -0.08, -1.0, -0.06, -1.0, -0.58);
+  ctx.bezierCurveTo(-1.0, -1.06, -0.34, -1.12, 0, -0.64);
+  ctx.bezierCurveTo(0.34, -1.12, 1.0, -1.06, 1.0, -0.58);
+  ctx.bezierCurveTo(1.0, -0.06, 0.1, -0.08, 0, 0.42);
   ctx.closePath();
 
+  // Crisp white sticker outline
   ctx.strokeStyle = STICKER_OUTLINE_COLOR;
-  ctx.lineWidth = 0.36;
+  ctx.lineWidth = 0.46;
   ctx.lineJoin = 'round';
   ctx.stroke();
 
-  ctx.fillStyle = '#F2A83B';
+  // Juicy coral-pink anime heart + crisp rose border
+  ctx.fillStyle = '#FF6B8B';
   ctx.fill();
+  ctx.strokeStyle = '#D63A60';
+  ctx.lineWidth = 0.14;
+  ctx.stroke();
+
+  // Cute glossy highlight dot on upper-left lobe
+  ctx.fillStyle = 'rgba(255, 224, 232, 0.85)';
+  ctx.beginPath();
+  ctx.ellipse(-0.46, -0.62, 0.22, 0.14, -0.45, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawSnotBubble(
+  ctx: CanvasRenderingContext2D,
+  pose: CatPoseData,
+  skeleton: SolvedSkeleton
+): void {
+  const snot = clamp(pose.fx.snot, 0, 1);
+  if (snot <= 0.02) return;
+
+  const noseFrame = computeSkullDecalFrame(skeleton, 0, -0.17);
+  const faceFade = smoothstep(-0.25, 0.12, noseFrame.facing);
+  if (faceFade <= 0.01) return;
+
+  const nose3D = skeleton.internal.headPoint(0, -3.6, CAT_DIMENSIONS.skull[2]);
+  const pNose = projectPoint(nose3D);
+
+  // Smooth breathing inflation/deflation synced with fx.phase
+  const breath = 0.5 + 0.5 * Math.sin(pose.fx.phase * 2.2);
+  const bubbleR = (3.4 + breath * 5.8) * (0.45 + 0.55 * snot);
+
+  // Offset bubble outward along projected head forward direction so it stays attached to the nose
+  const out2D = projectDir2D(skeleton.headAxes.z);
+  const outLen = Math.hypot(out2D.x, out2D.y);
+  let ox = outLen > 0.25 ? out2D.x / outLen : 0.72;
+  let oy = outLen > 0.25 ? out2D.y / outLen : 0.42;
+  // Bias gently downward/right when head points straight at camera
+  if (outLen <= 0.4) {
+    ox = lerp(0.72, ox, outLen / 0.4);
+    oy = lerp(0.42, oy, outLen / 0.4);
+    const nl = Math.hypot(ox, oy) || 1;
+    ox /= nl;
+    oy /= nl;
+  }
+
+  const cx = pNose.x + ox * (bubbleR * 0.88);
+  const cy = pNose.y + oy * (bubbleR * 0.88) + bubbleR * 0.12;
+  const wobble = Math.sin(pose.fx.phase * 4.4) * 0.055;
+  const rx = bubbleR * (1 + wobble);
+  const ry = bubbleR * (1 - wobble * 0.85);
+  const angle = Math.atan2(oy, ox);
+
+  ctx.save();
+  ctx.globalAlpha = smoothstep(0.02, 0.22, snot) * faceFade;
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+
+  // Subtle sticker halo around the bubble
+  ctx.beginPath();
+  ctx.ellipse(0, 0, rx, ry, 0, 0, TAU);
+  ctx.strokeStyle = 'rgba(246, 246, 243, 0.85)';
+  ctx.lineWidth = 2.6;
+  ctx.stroke();
+
+  // Translucent glossy baby-blue/white fill
+  const grad = ctx.createRadialGradient(-rx * 0.28, -ry * 0.28, rx * 0.1, 0, 0, Math.max(rx, ry));
+  grad.addColorStop(0, 'rgba(244, 251, 255, 0.86)');
+  grad.addColorStop(0.55, 'rgba(206, 236, 255, 0.72)');
+  grad.addColorStop(1, 'rgba(154, 212, 248, 0.78)');
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Crisp anime blue rim
+  ctx.strokeStyle = '#5D9ED1';
+  ctx.lineWidth = 1.45;
+  ctx.stroke();
+
+  // Curved white shine highlight arc + tiny glint dot
+  ctx.rotate(-angle);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
+  ctx.lineWidth = Math.max(1.1, bubbleR * 0.22);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(0, 0, bubbleR * 0.62, Math.PI * 1.12, Math.PI * 1.48);
+  ctx.stroke();
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.arc(bubbleR * 0.34, bubbleR * 0.34, Math.max(0.65, bubbleR * 0.12), 0, TAU);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawSweatDrop(
+  ctx: CanvasRenderingContext2D,
+  pose: CatPoseData,
+  skeleton: SolvedSkeleton
+): void {
+  const sweat = clamp(pose.fx.sweat, 0, 1);
+  if (sweat <= 0.02) return;
+
+  const temple3D = skeleton.internal.headPoint(22, 16, 4);
+  const pTemple = projectPoint(temple3D);
+  const bob = Math.sin(pose.fx.phase * 3.8) * 2.5;
+  const squash = 1 + Math.cos(pose.fx.phase * 3.8) * 0.055;
+  const dropScale = (0.72 + 0.35 * smoothstep(0.02, 0.3, sweat));
+
+  ctx.save();
+  ctx.globalAlpha = smoothstep(0.02, 0.22, sweat);
+  ctx.translate(pTemple.x + 5.5, pTemple.y - 4.0 + bob);
+  ctx.scale(dropScale / squash, dropScale * squash);
+
+  // Classic anime teardrop silhouette
+  ctx.beginPath();
+  ctx.moveTo(0, -7.6);
+  ctx.bezierCurveTo(2.4, -3.2, 4.8, 0.4, 4.6, 3.0);
+  ctx.bezierCurveTo(4.4, 5.8, 2.4, 7.2, 0, 7.2);
+  ctx.bezierCurveTo(-2.4, 7.2, -4.4, 5.8, -4.6, 3.0);
+  ctx.bezierCurveTo(-4.8, 0.4, -2.4, -3.2, 0, -7.6);
+  ctx.closePath();
+
+  // Crisp sticker white outline
+  ctx.strokeStyle = STICKER_OUTLINE_COLOR;
+  ctx.lineWidth = 3.2;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+
+  // Glossy cyan-blue anime gradient fill
+  const grad = ctx.createLinearGradient(0, -7.5, 0, 7.2);
+  grad.addColorStop(0, '#C7F5FF');
+  grad.addColorStop(0.45, '#59CEF8');
+  grad.addColorStop(1, '#269CE0');
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Crisp dark cyan-blue comic outline
+  ctx.strokeStyle = '#186391';
+  ctx.lineWidth = 1.35;
+  ctx.stroke();
+
+  // Glossy white gleam along upper-left curve + tiny dot
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
+  ctx.lineWidth = 1.4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-1.7, -0.4);
+  ctx.quadraticCurveTo(-2.5, 2.1, -1.5, 3.9);
+  ctx.stroke();
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.arc(-0.9, -2.8, 0.75, 0, TAU);
+  ctx.fill();
+
   ctx.restore();
 }
 
@@ -1257,35 +1695,57 @@ function drawImpactBurst(
   if (intensity <= 0.02) return;
   const p = projectPoint(paw3D);
   const progress = 1 - clamp(intensity, 0, 1);
-  const innerR = 5.5 + progress * 9.0;
-  const outerR = innerR + 6.5 + intensity * 6.5;
+  const innerR = 5.0 + progress * 9.5;
+  const outerR = innerR + 7.5 + intensity * 7.5;
 
   ctx.save();
   ctx.translate(p.x, p.y);
-  ctx.globalAlpha = clamp(intensity * 1.15, 0, 1);
+  ctx.globalAlpha = clamp(intensity * 1.2, 0, 1);
   ctx.lineCap = 'round';
 
-  const rays = 5;
+  // Punchy central comic flash burst on peak impact
+  if (intensity > 0.35) {
+    const flashR = 5.5 + intensity * 4.5;
+    ctx.save();
+    ctx.rotate(side * 0.25);
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = (i * TAU) / 10;
+      const r = i % 2 === 0 ? flashR : flashR * 0.45;
+      if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = STICKER_OUTLINE_COLOR;
+    ctx.lineWidth = 2.6;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.fillStyle = '#FFE052';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const rays = 6;
   const startAngle = side < 0 ? Math.PI * 0.65 : -Math.PI * 0.35;
   for (let i = 0; i < rays; i++) {
-    const a = startAngle + (i / (rays - 1) - 0.5) * Math.PI * 1.15;
+    const a = startAngle + (i / (rays - 1) - 0.5) * Math.PI * 1.22;
     const ca = Math.cos(a);
     const sa = Math.sin(a);
-    const lenMul = i % 2 === 0 ? 1.0 : 0.72;
+    const lenMul = i % 2 === 0 ? 1.08 : 0.72;
     const r0 = innerR;
     const r1 = innerR + (outerR - innerR) * lenMul;
 
     // Sticker backing
     ctx.strokeStyle = STICKER_OUTLINE_COLOR;
-    ctx.lineWidth = 4.2;
+    ctx.lineWidth = 4.6;
     ctx.beginPath();
     ctx.moveTo(ca * r0, sa * r0);
     ctx.lineTo(ca * r1, sa * r1);
     ctx.stroke();
 
-    // Crisp amber/ink spark ray
-    ctx.strokeStyle = i % 2 === 0 ? '#E9B53A' : '#18181E';
-    ctx.lineWidth = 2.0;
+    // Crisp sunny-gold / coral / ink spark ray
+    ctx.strokeStyle = i % 3 === 0 ? '#FFD43B' : i % 3 === 1 ? '#FF6B8B' : '#18181E';
+    ctx.lineWidth = 2.25;
     ctx.beginPath();
     ctx.moveTo(ca * r0, sa * r0);
     ctx.lineTo(ca * r1, sa * r1);
@@ -1310,21 +1770,24 @@ function drawMeowBubble(
   if (meow <= 0.02) return;
 
   const loud = clamp(pose.fx.loud, 0, 1);
-  const boilAmt = (0.65 + loud * 0.95) * (0.4 + 0.6 * clamp(pose.fx.boil, 0, 1.5));
-  const boilStep = Math.floor(pose.fx.phase * 10 + pose.fx.boil * 6);
+  const boilAmt = (0.72 + loud * 1.05) * (0.4 + 0.6 * clamp(pose.fx.boil, 0, 1.5));
+  const boilStep = Math.floor(pose.fx.phase * 11 + pose.fx.boil * 6);
 
-  // Anchor near upper-right of cat head; tail points toward cat mouth
-  const mouth3D = skeleton.internal.headPoint(0, -6, 18);
+  // Anchor near upper-right of chibi head; tail points toward cat mouth
+  const mouth3D = skeleton.internal.headPoint(0, -6, 20);
   const pMouth = projectPoint(mouth3D);
   const pHead = projectPoint(skeleton.head);
 
   const label = loud > 0.45 ? 'MEOW!' : 'meow~';
-  const popScale = 0.65 + 0.35 * smoothstep(0, 0.35, meow) + loud * 0.14;
-  const halfW = (loud > 0.45 ? 30 : 25) * popScale;
-  const halfH = (loud > 0.45 ? 14.5 : 12.5) * popScale;
+  // Bouncy cartoon pop-in scale
+  const popIn = smoothstep(0, 0.28, meow);
+  const popOvershoot = 1 + Math.sin(popIn * Math.PI) * 0.1;
+  const popScale = (0.7 + 0.34 * popIn + loud * 0.16) * popOvershoot;
+  const halfW = (loud > 0.45 ? 32 : 26) * popScale;
+  const halfH = (loud > 0.45 ? 15.5 : 13) * popScale;
 
-  let bx = pHead.x + 34;
-  let by = pHead.y - 34;
+  let bx = pHead.x + 38;
+  let by = pHead.y - 38;
 
   // Clamp strictly inside viewBounds if provided
   if (viewBounds) {
@@ -1349,12 +1812,12 @@ function drawMeowBubble(
     by = (cy - ty) / sc;
   }
 
-  // Compute hand-drawn bubble perimeter points with gentle line boil
-  const segs = loud > 0.45 ? 16 : 14;
+  // Compute hand-drawn bubble perimeter points with lively cartoon spikes & boil
+  const segs = loud > 0.45 ? 18 : 14;
   const pts: Vec2[] = [];
   for (let i = 0; i < segs; i++) {
     const a = (i * TAU) / segs;
-    const spike = loud > 0.45 && i % 2 === 0 ? 1.12 : 1.0;
+    const spike = loud > 0.45 && i % 2 === 0 ? 1.18 : 1.0;
     const jx = hashBoil(boilStep * 31 + i * 7) * boilAmt;
     const jy = hashBoil(boilStep * 47 + i * 13 + 3) * boilAmt;
     pts.push({
@@ -1375,15 +1838,14 @@ function drawMeowBubble(
   const perpX = -dirY;
   const perpY = dirX;
   const baseDist = Math.min(halfW, halfH) * 0.72;
-  const base1X = bx + dirX * baseDist + perpX * 4.5;
-  const base1Y = by + dirY * baseDist + perpY * 4.5;
-  const base2X = bx + dirX * baseDist - perpX * 4.5;
-  const base2Y = by + dirY * baseDist - perpY * 4.5;
+  const base1X = bx + dirX * baseDist + perpX * 4.8;
+  const base1Y = by + dirY * baseDist + perpY * 4.8;
+  const base2X = bx + dirX * baseDist - perpX * 4.8;
+  const base2Y = by + dirY * baseDist - perpY * 4.8;
 
   ctx.save();
-  ctx.globalAlpha = smoothstep(0, 0.2, meow);
+  ctx.globalAlpha = smoothstep(0, 0.18, meow);
 
-  // Build unified smooth hand-drawn bubble + tail path
   const traceBubble = (): void => {
     ctx.beginPath();
     const first = pts[0];
@@ -1397,10 +1859,18 @@ function drawMeowBubble(
     ctx.closePath();
   };
 
+  // Subtle cartoon drop-offset shadow for punchy comic sticker pop
+  ctx.save();
+  ctx.translate(1.8, 2.2);
+  traceBubble();
+  ctx.fillStyle = loud > 0.45 ? 'rgba(255, 107, 139, 0.45)' : 'rgba(20, 20, 28, 0.22)';
+  ctx.fill();
+  ctx.restore();
+
   // Speech tail fill + stroke
-  ctx.fillStyle = STICKER_OUTLINE_COLOR;
+  ctx.fillStyle = '#FFFDF9';
   ctx.strokeStyle = '#141418';
-  ctx.lineWidth = 2.2;
+  ctx.lineWidth = 2.4;
   ctx.lineJoin = 'round';
   ctx.beginPath();
   ctx.moveTo(base1X, base1Y);
@@ -1412,10 +1882,10 @@ function drawMeowBubble(
 
   // Bubble body stroke + fill (covers tail seam cleanly)
   traceBubble();
-  ctx.fillStyle = STICKER_OUTLINE_COLOR;
+  ctx.fillStyle = '#FFFDF9';
   ctx.fill();
   ctx.strokeStyle = '#141418';
-  ctx.lineWidth = 2.2;
+  ctx.lineWidth = 2.4;
   ctx.stroke();
 
   // Re-fill inner tail wedge without stroke to merge seamlessly with bubble interior
@@ -1424,15 +1894,15 @@ function drawMeowBubble(
   ctx.lineTo(tipX - dirX * 2.2, tipY - dirY * 2.2);
   ctx.lineTo(base2X - dirX * 2, base2Y - dirY * 2);
   ctx.closePath();
-  ctx.fillStyle = STICKER_OUTLINE_COLOR;
+  ctx.fillStyle = '#FFFDF9';
   ctx.fill();
 
   // Bold hand-lettered text with subtle boil jitter
-  const fontSize = Math.round((loud > 0.45 ? 12.5 : 11) * popScale);
+  const fontSize = Math.round((loud > 0.45 ? 13.5 : 11.5) * popScale);
   ctx.font = `900 ${fontSize}px ui-rounded, "SF Pro Rounded", system-ui, -apple-system, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#141418';
+  ctx.fillStyle = loud > 0.45 ? '#D6284F' : '#141418';
   const textJx = hashBoil(boilStep * 11 + 1) * boilAmt * 0.45;
   const textJy = hashBoil(boilStep * 17 + 2) * boilAmt * 0.45;
   ctx.fillText(label, bx + textJx, by + 0.6 + textJy);
@@ -1458,10 +1928,10 @@ export function drawCatFx(
     ctx.save();
     for (let i = 0; i < 2; i++) {
       const cycle = ((fx.phase * 0.9 + i * 0.5) % 1 + 1) % 1;
-      const rad = 22 + cycle * 18;
-      const alpha = (1 - cycle) * 0.28 * clamp(fx.purr, 0, 1);
-      ctx.strokeStyle = `rgba(233, 181, 58, ${alpha.toFixed(3)})`;
-      ctx.lineWidth = 1.6;
+      const rad = 24 + cycle * 20;
+      const alpha = (1 - cycle) * 0.34 * clamp(fx.purr, 0, 1);
+      ctx.strokeStyle = `rgba(255, 130, 162, ${alpha.toFixed(3)})`;
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
       ctx.ellipse(pBody.x, pBody.y, rad * 1.15, rad * 0.72, 0, 0, TAU);
       ctx.stroke();
@@ -1469,39 +1939,39 @@ export function drawCatFx(
     ctx.restore();
   }
 
-  // 2. Orbiting 3D amber stars (depth-split between back and front layers!)
+  // 2. Orbiting 3D cartoon stars (depth-split between back and front layers!)
   if (fx.stars > 0.01) {
     const headProj = projectPoint(skeleton.head);
     const orbitCenter: Vec3 = {
-      x: skeleton.head.x + skeleton.headAxes.y.x * 23,
-      y: skeleton.head.y + skeleton.headAxes.y.y * 23,
-      z: skeleton.head.z + skeleton.headAxes.y.z * 23,
+      x: skeleton.head.x + skeleton.headAxes.y.x * 27.5,
+      y: skeleton.head.y + skeleton.headAxes.y.y * 27.5,
+      z: skeleton.head.z + skeleton.headAxes.y.z * 27.5,
     };
     const starCount = 4;
-    const orbitR = 20;
+    const orbitR = 23;
     const starAlpha = clamp(fx.stars, 0, 1);
 
     for (let i = 0; i < starCount; i++) {
-      const a = fx.phase * 3.1 + (i * TAU) / starCount;
+      const a = fx.phase * 3.3 + (i * TAU) / starCount;
       const ca = Math.cos(a);
       const sa = Math.sin(a);
       const star3D: Vec3 = {
         x: orbitCenter.x + ca * orbitR,
-        y: orbitCenter.y + Math.sin(a * 2) * 2.8,
+        y: orbitCenter.y + Math.sin(a * 2) * 3.2,
         z: orbitCenter.z + sa * orbitR,
       };
       const sp = projectPoint(star3D);
       const isFront = sp.depth >= headProj.depth;
       if ((isFront && !drawFront) || (!isFront && !drawBack)) continue;
 
-      const twinkle = 0.8 + 0.25 * Math.sin(fx.phase * 7 + i * 2.1);
-      const depthScale = clamp(0.82 + (sp.depth - headProj.depth) * 0.01, 0.65, 1.2);
+      const twinkle = 0.85 + 0.28 * Math.sin(fx.phase * 7.5 + i * 2.1);
+      const depthScale = clamp(0.84 + (sp.depth - headProj.depth) * 0.01, 0.68, 1.24);
       drawFourPointStar(
         ctx,
         sp.x,
         sp.y,
-        5.2 * twinkle * depthScale,
-        a * 0.6,
+        5.8 * twinkle * depthScale,
+        a * 0.65,
         starAlpha
       );
     }
@@ -1509,7 +1979,17 @@ export function drawCatFx(
 
   if (!drawFront) return;
 
-  // 3. Rising Zzz (sleep FX)
+  // 3. Classic anime sleep snot bubble anchored at the nose
+  if (fx.snot > 0.02) {
+    drawSnotBubble(ctx, pose, skeleton);
+  }
+
+  // 4. Classic anime sweat drop beside the temple
+  if (fx.sweat > 0.02) {
+    drawSweatDrop(ctx, pose, skeleton);
+  }
+
+  // 5. Rising Zzz (sleep FX)
   if (fx.zzz > 0.01) {
     const pHead = projectPoint(skeleton.head);
     const zAlpha = clamp(fx.zzz, 0, 1);
@@ -1522,9 +2002,9 @@ export function drawCatFx(
       const fade = smoothstep(0, 0.16, u) * (1 - smoothstep(0.68, 1, u)) * zAlpha;
       if (fade <= 0.01) continue;
 
-      const zx = pHead.x + 14 + u * 16 + Math.sin(u * TAU * 1.4 + i) * 4.5;
-      const zy = pHead.y - 16 - u * 34;
-      const size = Math.round(8.5 + u * 8.5);
+      const zx = pHead.x + 17 + u * 17 + Math.sin(u * TAU * 1.4 + i) * 4.5;
+      const zy = pHead.y - 20 - u * 35;
+      const size = Math.round(9.0 + u * 8.5);
 
       ctx.save();
       ctx.globalAlpha = fade;
@@ -1532,7 +2012,7 @@ export function drawCatFx(
       ctx.rotate(-0.14 + Math.sin(u * TAU + i) * 0.12);
       ctx.font = `900 ${size}px ui-rounded, "SF Pro Rounded", system-ui, sans-serif`;
       ctx.strokeStyle = STICKER_OUTLINE_COLOR;
-      ctx.lineWidth = 3.2;
+      ctx.lineWidth = 3.4;
       ctx.lineJoin = 'round';
       ctx.strokeText('Z', 0, 0);
       ctx.fillStyle = '#2A2A32';
@@ -1542,25 +2022,26 @@ export function drawCatFx(
     ctx.restore();
   }
 
-  // 4. Floating amber hearts (purr / affection FX)
+  // 6. Floating juicy pink hearts (purr / affection FX)
   if (fx.hearts > 0.01) {
     const pHead = projectPoint(skeleton.head);
     const hAlpha = clamp(fx.hearts, 0, 1);
 
     for (let i = 0; i < 3; i++) {
-      const u = ((fx.phase * 0.52 + i / 3) % 1 + 1) % 1;
-      const fade = smoothstep(0, 0.18, u) * (1 - smoothstep(0.65, 1, u)) * hAlpha;
+      const u = ((fx.phase * 0.54 + i / 3) % 1 + 1) % 1;
+      const fade = smoothstep(0, 0.16, u) * (1 - smoothstep(0.66, 1, u)) * hAlpha;
       if (fade <= 0.01) continue;
 
-      const spread = (i - 1) * 16;
-      const hx = pHead.x + spread + Math.sin(u * TAU * 1.3 + i * 2) * 6;
-      const hy = pHead.y - 18 - u * 32;
-      const size = (4.2 + smoothstep(0, 0.3, u) * 2.6) * (1 - u * 0.18);
-      drawHeart(ctx, hx, hy, size, Math.sin(u * TAU + i) * 0.22, fade);
+      const spread = (i - 1) * 18;
+      const hx = pHead.x + spread + Math.sin(u * TAU * 1.3 + i * 2) * 6.5;
+      const hy = pHead.y - 22 - u * 34;
+      const bounce = 1 + Math.sin(u * TAU * 2 + i) * 0.08;
+      const size = (4.8 + smoothstep(0, 0.28, u) * 3.0) * (1 - u * 0.16) * bounce;
+      drawHeart(ctx, hx, hy, size, Math.sin(u * TAU + i) * 0.24, fade);
     }
   }
 
-  // 5. Paw impact lines
+  // 7. Paw impact bursts
   if (fx.impactL > 0.02) {
     drawImpactBurst(ctx, skeleton.legFL.paw, fx.impactL, -1);
   }
@@ -1568,7 +2049,7 @@ export function drawCatFx(
     drawImpactBurst(ctx, skeleton.legFR.paw, fx.impactR, 1);
   }
 
-  // 6. Hand-drawn boiling MEOW! speech bubble clamped to viewBounds
+  // 8. Hand-drawn boiling MEOW! speech bubble clamped to viewBounds
   if (fx.meow > 0.02) {
     drawMeowBubble(ctx, pose, skeleton, viewBounds, transform);
   }

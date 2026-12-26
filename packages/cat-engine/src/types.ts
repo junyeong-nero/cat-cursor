@@ -72,11 +72,13 @@ export interface PoseEyes {
   lookY: number;
   happy: number;
   dizzy: number;
+  derp: number;
   phase: number;
 }
 
 export interface PoseMouth {
   open: number;
+  blep: number;
 }
 
 export interface PoseSpinner {
@@ -99,6 +101,9 @@ export interface PoseFx {
   meow: number;
   loud: number;
   boil: number;
+  blush: number;
+  sweat: number;
+  snot: number;
   phase: number;
 }
 

@@ -369,6 +369,61 @@ describe('createCatController', () => {
     const { snapshot: unbounded } = stepFrames(ctrl, 0.4, 1 / 60, ts + 16);
     assertSnapshotFinite(unbounded);
   });
+
+  it('blends walk <-> run continuously without pose pops across the transition frame', () => {
+    const ctrl = createCatController({ x: 0, y: 0, scale: 1 });
+    let ts = 1000;
+    let px: number = CONTROLLER_TUNING.standoffDistance;
+    ctrl.pointerMove(px, 0, ts);
+
+    const dt = 1 / 60;
+    let prevSnap = ctrl.update(dt, ts);
+    let transitionDelta = -1;
+
+    // Gradually ramp pointer speed from 50 px/s up to 280 px/s so walk blends smoothly into run
+    for (let i = 0; i < 120; i++) {
+      ts += dt * 1000;
+      const targetSpeed = 50 + (230 * i) / 119;
+      px += targetSpeed * dt;
+      ctrl.pointerMove(px, 0, ts);
+      const snap = ctrl.update(dt, ts);
+      assertSnapshotFinite(snap);
+
+      if (prevSnap.state === 'walk' && snap.state === 'run') {
+        const legJump = Math.max(
+          Math.abs(snap.pose.legFL.z - prevSnap.pose.legFL.z),
+          Math.abs(snap.pose.legFR.z - prevSnap.pose.legFR.z),
+          Math.abs(snap.pose.legBL.z - prevSnap.pose.legBL.z),
+          Math.abs(snap.pose.legBR.z - prevSnap.pose.legBR.z)
+        );
+        transitionDelta = legJump;
+      }
+      prevSnap = snap;
+    }
+
+    expect(transitionDelta).toBeGreaterThanOrEqual(0);
+    // Unified gaitPhase + runBlend ensures zero abrupt paw snap on walk -> run switch
+    expect(transitionDelta).toBeLessThan(4.5);
+  });
+
+  it('adds adorable close-up cross-eyed derp & blush when pointer hovers near face while idle', () => {
+    const farCtrl = createCatController({ x: 200, y: 200, scale: 1 });
+    farCtrl.pointerMove(200 + CONTROLLER_TUNING.standoffDistance, 200, 1000);
+    // Keep pointer at standoff distance, then test close hover vs far pointer
+    const nearCtrl = createCatController({ x: 200, y: 200, scale: 1 });
+    nearCtrl.pointerMove(200 + 20, 200, 1000);
+
+    // Move farCtrl pointer away (leave) so closeUpDerp = 0 while staying idle
+    farCtrl.pointerLeave();
+
+    const { snapshot: farSnap } = stepFrames(farCtrl, 0.4, 1 / 60, 1000);
+    const { snapshot: nearSnap } = stepFrames(nearCtrl, 0.4, 1 / 60, 1000);
+
+    expect(farSnap.state).toBe('idle');
+    expect(nearSnap.state).toBe('idle');
+    expect(nearSnap.pose.eyes.derp).toBeGreaterThan(farSnap.pose.eyes.derp + 0.15);
+    expect(nearSnap.pose.fx.blush).toBeGreaterThan(farSnap.pose.fx.blush + 0.05);
+  });
 });
 
 describe('createCatAudio in Node environment (no AudioContext)', () => {

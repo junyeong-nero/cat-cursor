@@ -10,7 +10,7 @@ import type {
   PawSide,
   Vec2,
 } from './types.js';
-import { SIN_ELEV, TAU, clamp, lerp, wrapAngle } from './math.js';
+import { SIN_ELEV, TAU, clamp, lerp, smoothstep, wrapAngle } from './math.js';
 import { clonePose, createRestPose, lerpPose } from './pose.js';
 import {
   CLIPS,
@@ -24,38 +24,50 @@ import {
 export const CONTROLLER_TUNING = {
   pawReach: 40,
   standoffDistance: 38,
-  deadzone: 4,
-  backingThreshold: 15,
-  backingSpeed: 68,
-  dashDistance: 240,
-  dashMaxSpeed: 880,
-  maxFollowSpeed: 380,
-  followStiffness: 9.5,
-  dashStiffness: 16.0,
-  walkEnterSpeed: 18,
-  walkExitSpeed: 10,
+  deadzone: 3,
+  backingThreshold: 14,
+  backingSpeed: 105,
+  dashDistance: 190,
+  dashMaxSpeed: 1120,
+  maxFollowSpeed: 540,
+  followStiffness: 15.5,
+  dashStiffness: 24.0,
+  tow: 0.015,
+  towMax: 28,
+  backLag: 0.038,
+  walkEnterSpeed: 14,
+  walkExitSpeed: 6,
   runEnterSpeed: 145,
-  runExitSpeed: 112,
-  yawStiffness: 14.0,
-  yawHysteresisRad: 0.36,
-  crossfadeNormal: 0.18,
-  crossfadeFast: 0.08,
-  crossfadeGentle: 0.28,
-  faceCameraDelay: 2.2,
-  sitDelay: 5.5,
-  lieDownDelay: 14.0,
-  briskWakeSpeed: 180,
-  briskWakeJump: 85,
-  rollImpulseScale: 0.0085,
-  rollTriggerVelocity: 0.55,
-  rollMaxVelocity: 4.5,
-  rollFriction: 2.4,
-  rollStopThreshold: 0.32,
-  shakeCooldownMs: 3200,
-  petCooldownMs: 2800,
-  stepLockThreshold: 7.5,
-  stepDuration: 0.16,
-  stepHeight: 5.2,
+  runExitSpeed: 95,
+  walkOn: 14,
+  walkOff: 6,
+  runOn: 145,
+  runOff: 95,
+  walkRate: 4.2,
+  runRate: 5.4,
+  yawStiffness: 27.0,
+  turn: 27,
+  turnMax: 23,
+  yawHysteresisRad: 0.3,
+  crossfadeNormal: 0.09,
+  crossfadeFast: 0.06,
+  crossfadeGentle: 0.13,
+  faceCameraDelay: 1.8,
+  sitDelay: 5.2,
+  lieDownDelay: 13.5,
+  wakePx: 3,
+  briskWakeSpeed: 135,
+  briskWakeJump: 55,
+  rollImpulseScale: 0.011,
+  rollTriggerVelocity: 0.45,
+  rollMaxVelocity: 5.2,
+  rollFriction: 2.5,
+  rollStopThreshold: 0.3,
+  shakeCooldownMs: 2200,
+  petCooldownMs: 2000,
+  stepLockThreshold: 6.5,
+  stepDuration: 0.13,
+  stepHeight: 5.4,
   stepMaxCorrection: 13.0,
   boundsMargin: 28,
 } as const;
@@ -108,17 +120,17 @@ export class ShakeDetector {
   private readonly petMaxSpan: number;
 
   constructor(options: ShakeDetectorOptions = {}) {
-    this.windowMs = options.windowMs ?? 650;
+    this.windowMs = options.windowMs ?? 550;
     this.shakeCooldownMs = options.shakeCooldownMs ?? CONTROLLER_TUNING.shakeCooldownMs;
     this.petCooldownMs = options.petCooldownMs ?? CONTROLLER_TUNING.petCooldownMs;
     this.minReversalsShake = options.minReversalsShake ?? 4;
     this.minReversalsPet = options.minReversalsPet ?? 3;
-    this.shakePeakSpeed = options.shakePeakSpeed ?? 1350;
-    this.shakeMinPath = options.shakeMinPath ?? 240;
-    this.petMinAvgSpeed = options.petMinAvgSpeed ?? 120;
+    this.shakePeakSpeed = options.shakePeakSpeed ?? 1150;
+    this.shakeMinPath = options.shakeMinPath ?? 200;
+    this.petMinAvgSpeed = options.petMinAvgSpeed ?? 100;
     this.petMaxAvgSpeed = options.petMaxAvgSpeed ?? 950;
-    this.petMaxPeakSpeed = options.petMaxPeakSpeed ?? 1250;
-    this.petMinSpan = options.petMinSpan ?? 24;
+    this.petMaxPeakSpeed = options.petMaxPeakSpeed ?? 1120;
+    this.petMinSpan = options.petMinSpan ?? 20;
     this.petMaxSpan = options.petMaxSpan ?? 240;
   }
 
@@ -257,6 +269,24 @@ function stepCriticallyDamped(
   return spring.value;
 }
 
+function stepUnderdampedSpring(
+  spring: Spring1D,
+  target: number,
+  omega: number,
+  zeta: number,
+  dt: number
+): number {
+  const steps = Math.max(1, Math.ceil(dt / 0.02));
+  const h = dt / steps;
+  for (let i = 0; i < steps; i++) {
+    const accel = omega * omega * (target - spring.value) - 2 * zeta * omega * spring.velocity;
+    spring.velocity += accel * h;
+    spring.value += spring.velocity * h;
+    spring.value = clamp(spring.value, -0.14, 0.14);
+  }
+  return spring.value;
+}
+
 function stepCriticallyDampedAngle(
   current: number,
   velocity: number,
@@ -264,7 +294,8 @@ function stepCriticallyDampedAngle(
   omega: number,
   dt: number,
   lastTurnSign: number,
-  hysteresisRad: number
+  hysteresisRad: number,
+  maxSpeed = CONTROLLER_TUNING.turnMax
 ): { angle: number; velocity: number; turnSign: number } {
   let diff = wrapAngle(target - current);
   let turnSign = lastTurnSign;
@@ -283,8 +314,9 @@ function stepCriticallyDampedAngle(
   const exp = Math.exp(-omega * dt);
   const change = -diff;
   const temp = (velocity + omega * change) * dt;
-  const nextVel = (velocity - omega * temp) * exp;
-  const nextAngle = wrapAngle(current + diff + (change + temp) * exp);
+  const nextVel = clamp((velocity - omega * temp) * exp, -maxSpeed, maxSpeed);
+  const deltaAngle = clamp(diff + (change + temp) * exp, -maxSpeed * dt, maxSpeed * dt);
+  const nextAngle = wrapAngle(current + deltaAngle);
 
   return { angle: nextAngle, velocity: nextVel, turnSign };
 }
@@ -353,17 +385,17 @@ interface FootLockState {
 // ============================================================================
 
 const WALK_TOUCHDOWN_PHASES: Record<LegName, number> = {
-  legBL: 0.34,
-  legFL: 0.59,
-  legBR: 0.84,
-  legFR: 0.09,
+  legBL: 0.36,
+  legFL: 0.61,
+  legBR: 0.86,
+  legFR: 0.11,
 };
 
 const RUN_TOUCHDOWN_PHASES: Record<LegName, number> = {
-  legBL: 0.04,
-  legBR: 0.14,
-  legFL: 0.68,
-  legFR: 0.78,
+  legBL: 0.25,
+  legBR: 0.37,
+  legFL: 0.73,
+  legFR: 0.85,
 };
 
 function crossedPhase(prev: number, next: number, threshold: number): boolean {
@@ -412,6 +444,9 @@ export function createCatController(
   let state: ClipName = 'idle';
   let clipTime = 0;
   let gaitPhase = 0;
+  let smoothedSpeed = 0;
+  let runBlend = 0;
+  let prevSpeed = 0;
   let idleTimer = 0;
   let loading = false;
   let wakeFast = false;
@@ -441,13 +476,20 @@ export function createCatController(
   let meowElapsed = 0;
   let meowLoudness = 0.75;
 
-  // Secondary spring inertia & gaze tracking
+  // Secondary spring inertia, jelly squash-and-stretch, close-up derp & gaze tracking
   const leanPitchSpring: Spring1D = { value: 0, velocity: 0 };
   const bankRollSpring: Spring1D = { value: 0, velocity: 0 };
   const tailWhipSpring: Spring1D = { value: 0, velocity: 0 };
+  const squashSpring: Spring1D = { value: 0, velocity: 0 };
   const gazeYawSpring: Spring1D = { value: 0, velocity: 0 };
   const gazeLookXSpring: Spring1D = { value: 0, velocity: 0 };
   const gazeLookYSpring: Spring1D = { value: 0, velocity: 0 };
+  let closeUpDerp = 0;
+
+  function pulseJellySquash(impulse: number): void {
+    if (reducedMotion) return;
+    squashSpring.velocity = clamp(squashSpring.velocity + impulse, -4.5, 4.5);
+  }
 
   // Cached rest pose reference for stride scaling
   const restPose = createRestPose();
@@ -593,6 +635,7 @@ export function createCatController(
     crossfadeDuration = CONTROLLER_TUNING.crossfadeFast;
     state = clip;
     clipTime = 0;
+    pulseJellySquash(1.4);
     emit('state', { state: clip, prev });
   }
 
@@ -617,26 +660,28 @@ export function createCatController(
     const pointerWorldSpeed = jumpWorld / dtSec;
     lastPointerMoveMs = ts;
 
-    if (jumpWorld > 1.5) {
+    if (jumpWorld > 1.2) {
       idleTimer = 0;
     }
 
-    // Wake from sleep or lieDown on motion (fast hop on brisk motion)
-    if ((state === 'sleep' || state === 'lieDown') && jumpWorld > 4) {
+    // Snappy wake from sleep or lieDown on motion (fast hop on brisk motion)
+    if ((state === 'sleep' || state === 'lieDown') && jumpWorld > CONTROLLER_TUNING.wakePx) {
       const brisk =
         pointerWorldSpeed >= CONTROLLER_TUNING.briskWakeSpeed ||
         jumpWorld >= CONTROLLER_TUNING.briskWakeJump;
-      transitionTo('wake', brisk ? 0.08 : 0.16);
+      transitionTo('wake', brisk ? 0.06 : 0.11);
+      pulseJellySquash(-1.5);
       if (brisk) {
         wakeFast = true;
         // Skip straight past the slow stretch into the brisk shake/stand recovery
-        clipTime = CLIPS.wake.duration * 0.64;
+        clipTime = CLIPS.wake.duration * 0.6;
       }
       return;
     }
 
-    if (state === 'sit' && jumpWorld > 8) {
-      transitionTo('idle', 0.14);
+    if (state === 'sit' && jumpWorld > 5) {
+      transitionTo('idle', 0.09);
+      pulseJellySquash(-0.9);
     }
 
     // Gesture classification (petting -> purr360, vigorous shake -> spinFall)
@@ -644,12 +689,14 @@ export function createCatController(
       const gesture = shakeDetector.sample(x, y, ts);
       if (gesture === 'spinFall') {
         if (!reducedMotion) {
-          transitionTo('spinFall', 0.1);
+          transitionTo('spinFall', 0.07);
+          pulseJellySquash(1.6);
         } else {
-          transitionTo('purr360', 0.14);
+          transitionTo('purr360', 0.09);
         }
       } else if (gesture === 'purr360') {
-        transitionTo('purr360', 0.14);
+        transitionTo('purr360', 0.09);
+        pulseJellySquash(-1.2);
       }
     }
   }
@@ -704,7 +751,8 @@ export function createCatController(
     ) {
       rollPhase = 0;
       rollFinishing = false;
-      transitionTo('roll', 0.09);
+      transitionTo('roll', CONTROLLER_TUNING.crossfadeFast);
+      pulseJellySquash(1.5);
     } else if (state === 'roll') {
       rollFinishing = false;
     }
@@ -716,6 +764,7 @@ export function createCatController(
     meowElapsed = 0;
     meowLoudness = loud;
     idleTimer = 0;
+    pulseJellySquash(-1.1 * loud);
     emit('meow', { loud });
   }
 
@@ -727,7 +776,8 @@ export function createCatController(
     idleTimer = 0;
     rollVelocity = 0;
     if (state !== 'stretch') {
-      transitionTo('stretch', 0.14);
+      transitionTo('stretch', 0.09);
+      pulseJellySquash(-1.3);
     }
     return true;
   }
@@ -737,7 +787,8 @@ export function createCatController(
     gripActive = false;
     gripUntilMs = null;
     if (state === 'stretch') {
-      transitionTo('idle', 0.18);
+      transitionTo('idle', 0.11);
+      pulseJellySquash(1.8);
     }
   }
 
@@ -769,9 +820,9 @@ export function createCatController(
     if (loading) {
       gripActive = false;
       gripUntilMs = null;
-      transitionTo('loading', 0.18);
+      transitionTo('loading', 0.1);
     } else if (state === 'loading') {
-      transitionTo('idle', 0.18);
+      transitionTo('idle', 0.1);
     }
   }
 
@@ -877,25 +928,26 @@ export function createCatController(
       const errDist = Math.hypot(errX, errZ);
 
       if (errDist > 1) {
-        const pull = 1 - Math.exp(-14 * dt);
-        const stepX = clamp(errX * pull, -260 * dt, 260 * dt);
-        const stepZ = clamp(errZ * pull, -260 * dt, 260 * dt);
+        const pull = 1 - Math.exp(-22 * dt);
+        const stepX = clamp(errX * pull, -360 * dt, 360 * dt);
+        const stepZ = clamp(errZ * pull, -360 * dt, 360 * dt);
         catWx += stepX;
         catWz += stepZ;
         velWx = dt > 1e-4 ? stepX / dt : 0;
         velWz = dt > 1e-4 ? stepZ / dt : 0;
       } else {
-        velWx *= Math.exp(-18 * dt);
-        velWz *= Math.exp(-18 * dt);
+        velWx *= Math.exp(-22 * dt);
+        velWz *= Math.exp(-22 * dt);
       }
     } else if (canTranslate && state !== 'roll' && state !== 'wake') {
       let desiredWx = catWx;
       let desiredWz = catWz;
       let stiffness: number = CONTROLLER_TUNING.followStiffness;
       let maxSpeed: number = CONTROLLER_TUNING.maxFollowSpeed;
+      let lagTau: number = CONTROLLER_TUNING.tow;
 
       if (distToTarget > CONTROLLER_TUNING.standoffDistance + CONTROLLER_TUNING.deadzone) {
-        // Tow follow keeping cat at paw reach behind cursor hotspot
+        // Snappy tow follow keeping cat at paw reach behind cursor hotspot
         const ux = dxToTarget / distToTarget;
         const uz = dzToTarget / distToTarget;
         desiredWx = targetWx - ux * CONTROLLER_TUNING.standoffDistance;
@@ -916,6 +968,7 @@ export function createCatController(
         desiredWx = targetWx - ux * (CONTROLLER_TUNING.standoffDistance * 0.72);
         desiredWz = targetWz - uz * (CONTROLLER_TUNING.standoffDistance * 0.72);
         maxSpeed = CONTROLLER_TUNING.backingSpeed;
+        lagTau = CONTROLLER_TUNING.backLag;
       }
 
       const deltaX = desiredWx - catWx;
@@ -932,21 +985,29 @@ export function createCatController(
         clampedVz *= s;
       }
 
-      const blend = 1 - Math.exp(-14 * dt);
+      const blend = 1 - Math.exp(-dt / Math.max(0.004, lagTau));
       velWx = lerp(velWx, clampedVx, blend);
       velWz = lerp(velWz, clampedVz, blend);
-      catWx += velWx * dt;
-      catWz += velWz * dt;
+      let stepX = velWx * dt;
+      let stepZ = velWz * dt;
+      const stepLen = Math.hypot(stepX, stepZ);
+      if (stepLen > CONTROLLER_TUNING.towMax && stepLen > 1e-4) {
+        const s = CONTROLLER_TUNING.towMax / stepLen;
+        stepX *= s;
+        stepZ *= s;
+      }
+      catWx += stepX;
+      catWz += stepZ;
     } else if (state === 'roll') {
       // Gentle forward travel along roll direction
       const rollTravel = clamp(rollVelocity * 55, -240, 240);
       const fwd = localToWorldXZ(0, rollTravel, heading);
-      velWx = lerp(velWx, fwd.x, 1 - Math.exp(-10 * dt));
-      velWz = lerp(velWz, fwd.z, 1 - Math.exp(-10 * dt));
+      velWx = lerp(velWx, fwd.x, 1 - Math.exp(-14 * dt));
+      velWz = lerp(velWz, fwd.z, 1 - Math.exp(-14 * dt));
       catWx += velWx * dt;
       catWz += velWz * dt;
     } else {
-      const damp = Math.exp(-12 * dt);
+      const damp = Math.exp(-16 * dt);
       velWx *= damp;
       velWz *= damp;
     }
@@ -965,6 +1026,26 @@ export function createCatController(
     }
 
     const speed = Math.hypot(velWx, velWz);
+
+    // Smooth speed & continuous walk <-> run gait blend factor (tau ~ 0.09s)
+    smoothedSpeed = lerp(smoothedSpeed, speed, 1 - Math.exp(-dt / 0.045));
+    const targetRunBlend = smoothstep(
+      CONTROLLER_TUNING.runExitSpeed,
+      CONTROLLER_TUNING.runEnterSpeed,
+      smoothedSpeed
+    );
+    runBlend = lerp(runBlend, targetRunBlend, 1 - Math.exp(-dt / 0.09));
+
+    // Trigger anime jelly squash-and-stretch impulses on sudden accelerations & hard stops
+    if (!reducedMotion && dt > 1e-4) {
+      const speedAccel = (speed - prevSpeed) / dt;
+      if (speedAccel > 420) {
+        pulseJellySquash(-clamp((speedAccel - 420) * 0.0014, 0, 1.4));
+      } else if (speedAccel < -420) {
+        pulseJellySquash(clamp((-speedAccel - 420) * 0.0018, 0, 1.8));
+      }
+    }
+    prevSpeed = speed;
 
     // 2. Smooth critically-damped yaw with 180° hysteresis
     if (!isSwatState(state) && state !== 'sleep' && state !== 'lieDown') {
@@ -987,34 +1068,40 @@ export function createCatController(
         heading,
         yawVel,
         desiredYaw,
-        CONTROLLER_TUNING.yawStiffness,
+        CONTROLLER_TUNING.turn,
         dt,
         lastTurnSign,
-        CONTROLLER_TUNING.yawHysteresisRad
+        CONTROLLER_TUNING.yawHysteresisRad,
+        CONTROLLER_TUNING.turnMax
       );
       heading = yawStep.angle;
       yawVel = yawStep.velocity;
       lastTurnSign = yawStep.turnSign;
     } else {
-      yawVel *= Math.exp(-10 * dt);
+      yawVel *= Math.exp(-14 * dt);
     }
 
-    // 3. State machine transitions & clip phase advancement
+    // 3. State machine transitions & continuous walk <-> run gait phase advancement
     if (isLocomotionState(state)) {
       if (state === 'idle' && speed > CONTROLLER_TUNING.walkEnterSpeed) {
         idleTimer = 0;
-        transitionTo('walk', 0.14);
+        transitionTo('walk', 0.08);
       } else if (state === 'walk') {
         idleTimer = 0;
-        if (speed > CONTROLLER_TUNING.runEnterSpeed) {
-          transitionTo('run', 0.14);
+        if (speed > CONTROLLER_TUNING.runEnterSpeed || runBlend > 0.55) {
+          // Seamless walk -> run label switch: unified gaitPhase & runBlend prevent any pose pop
+          const prev = state;
+          state = 'run';
+          emit('state', { state: 'run', prev });
         } else if (speed < CONTROLLER_TUNING.walkExitSpeed) {
-          transitionTo('idle', 0.16);
+          transitionTo('idle', 0.11);
         }
       } else if (state === 'run') {
         idleTimer = 0;
-        if (speed < CONTROLLER_TUNING.runExitSpeed) {
-          transitionTo('walk', 0.16);
+        if (speed < CONTROLLER_TUNING.runExitSpeed && runBlend < 0.45) {
+          const prev = state;
+          state = 'walk';
+          emit('state', { state: 'walk', prev });
         }
       }
     }
@@ -1032,20 +1119,21 @@ export function createCatController(
       }
     }
 
-    // Advance clip time / gait phase
+    // Advance clip time / unified continuous gait phase
     const activeClip = CLIPS[state];
     let evalPhase = 0;
 
     if (state === 'walk' || state === 'run') {
-      const stride = state === 'run' ? STRIDE_LENGTHS.run : STRIDE_LENGTHS.walk;
-      const nominalSpeed = stride / activeClip.duration;
-      const cadenceRate = clamp(speed / nominalSpeed, 0.55, 1.7);
+      const blendedStride = lerp(STRIDE_LENGTHS.walk, STRIDE_LENGTHS.run, runBlend);
+      const maxHz = lerp(CONTROLLER_TUNING.walkRate, CONTROLLER_TUNING.runRate, runBlend);
+      const minHz = lerp(0.95, 1.5, runBlend);
+      const gaitHz = clamp(speed / blendedStride, minHz, maxHz);
       const prevGait = gaitPhase;
-      gaitPhase = (gaitPhase + (dt / activeClip.duration) * cadenceRate) % 1;
+      gaitPhase = (gaitPhase + dt * gaitHz) % 1;
       evalPhase = gaitPhase;
 
-      // Emit step events on leg touchdowns
-      const table = state === 'run' ? RUN_TOUCHDOWN_PHASES : WALK_TOUCHDOWN_PHASES;
+      // Emit step events on leg touchdowns synchronized to dominant gait
+      const table = runBlend > 0.5 ? RUN_TOUCHDOWN_PHASES : WALK_TOUCHDOWN_PHASES;
       for (const leg of LEG_NAMES) {
         if (crossedPhase(prevGait, gaitPhase, table[leg])) {
           emit('step', { leg, speed });
@@ -1062,13 +1150,13 @@ export function createCatController(
         // Finish upright cleanly (nearest integer phase)
         const targetPhase = Math.round(rollPhase);
         const diff = targetPhase - rollPhase;
-        const stepAmt = clamp(diff, -2.4 * dt, 2.4 * dt);
+        const stepAmt = clamp(diff, -2.8 * dt, 2.8 * dt);
         rollPhase += stepAmt;
         if (Math.abs(targetPhase - rollPhase) < 0.025) {
           rollPhase = 0;
           rollVelocity = 0;
           rollFinishing = false;
-          transitionTo(speed > CONTROLLER_TUNING.walkEnterSpeed ? 'walk' : 'idle', 0.14);
+          transitionTo(speed > CONTROLLER_TUNING.walkEnterSpeed ? 'walk' : 'idle', 0.09);
         }
       }
       evalPhase = ((rollPhase % 1) + 1) % 1;
@@ -1076,7 +1164,7 @@ export function createCatController(
       clipTime = (clipTime + dt) % activeClip.duration;
       evalPhase = clipTime / activeClip.duration;
     } else {
-      const speedMult = state === 'wake' && wakeFast ? 2.2 : 1;
+      const speedMult = state === 'wake' && wakeFast ? 2.4 : 1;
       clipTime += dt * speedMult;
       evalPhase = activeClip.loop
         ? (clipTime % activeClip.duration) / activeClip.duration
@@ -1084,9 +1172,10 @@ export function createCatController(
 
       // Swat hit emission & combo chaining
       if (isSwatState(state) && activeSwatSide) {
-        const hitAt = activeClip.hitAt ?? 0.4;
+        const hitAt = activeClip.hitAt ?? 0.34;
         if (!swatHitEmitted && evalPhase >= hitAt) {
           swatHitEmitted = true;
+          pulseJellySquash(2.1);
           emit('hit', {
             side: activeSwatSide,
             x: swatTargetScreenX,
@@ -1094,7 +1183,7 @@ export function createCatController(
           });
         }
         // If another swat was queued, chain briskly after follow-through
-        if (queuedSwat && evalPhase >= 0.72) {
+        if (queuedSwat && evalPhase >= 0.66) {
           const next = queuedSwat;
           queuedSwat = null;
           startSwat(next.side, next.x, next.y);
@@ -1113,41 +1202,57 @@ export function createCatController(
           const nextClip: ClipName =
             activeClip.next ??
             (loading ? 'loading' : speed > CONTROLLER_TUNING.walkEnterSpeed ? 'walk' : 'idle');
-          transitionTo(nextClip, 0.16);
+          transitionTo(nextClip, 0.09);
           evalPhase = 0;
         }
       }
     }
 
-    // 4. Evaluate base clip pose
-    let localPose: CatPoseData =
-      state === 'stretch'
-        ? computeStretchPose(evalPhase, gripHeight)
-        : getClipPose(state, evalPhase, heading);
+    // 4. Evaluate base clip pose (with silky continuous walk <-> run gait blending)
+    let localPose: CatPoseData;
+    if (state === 'stretch') {
+      localPose = computeStretchPose(evalPhase, gripHeight);
+    } else if (state === 'walk' || state === 'run') {
+      if (runBlend <= 0.02) {
+        localPose = CLIPS.walk.pose(evalPhase, heading);
+      } else if (runBlend >= 0.98) {
+        localPose = CLIPS.run.pose(evalPhase, heading);
+      } else {
+        localPose = lerpPose(
+          CLIPS.walk.pose(evalPhase, heading),
+          CLIPS.run.pose(evalPhase, heading),
+          runBlend
+        );
+      }
+    } else {
+      localPose = getClipPose(state, evalPhase, heading);
+    }
 
-    // Stride stretching for walk / run
+    // Continuous stride stretching for walk / run
     if (state === 'walk' || state === 'run') {
-      const stride = state === 'run' ? STRIDE_LENGTHS.run : STRIDE_LENGTHS.walk;
-      const nominalSpeed = stride / CLIPS[state].duration;
-      const stretchScale = clamp(speed / nominalSpeed, 0.72, 1.28);
+      const blendedStride = lerp(STRIDE_LENGTHS.walk, STRIDE_LENGTHS.run, runBlend);
+      const blendedDur = lerp(CLIPS.walk.duration, CLIPS.run.duration, runBlend);
+      const nominalSpeed = blendedStride / blendedDur;
+      const stretchScale = clamp(speed / nominalSpeed, 0.75, 1.24);
       for (const leg of LEG_NAMES) {
         localPose[leg].z = restPose[leg].z + (localPose[leg].z - restPose[leg].z) * stretchScale;
       }
     }
 
-    // 5. Secondary spring inertia (body/head/ear acceleration lean + angular velocity tail whip)
+    // 5. Secondary spring inertia + anime jelly squash-and-stretch spring
     if (!reducedMotion && dt > 1e-4) {
-      const accWx = clamp((velWx - prevVelWx) / dt, -1400, 1400);
-      const accWz = clamp((velWz - prevVelWz) / dt, -1400, 1400);
+      const accWx = clamp((velWx - prevVelWx) / dt, -1600, 1600);
+      const accWz = clamp((velWz - prevVelWz) / dt, -1600, 1600);
       const localAcc = worldToLocalXZ(accWx, accWz, heading);
 
-      const targetPitch = clamp(-localAcc.z * 0.00018, -0.14, 0.14);
-      const targetRoll = clamp(localAcc.x * 0.00022 - yawVel * 0.04, -0.18, 0.18);
-      const targetTailWhip = clamp(-yawVel * 0.24, -0.85, 0.85);
+      const targetPitch = clamp(-localAcc.z * 0.00016, -0.14, 0.14);
+      const targetRoll = clamp(localAcc.x * 0.0002 - yawVel * 0.036, -0.18, 0.18);
+      const targetTailWhip = clamp(-yawVel * 0.22, -0.85, 0.85);
 
-      const leanPitch = stepCriticallyDamped(leanPitchSpring, targetPitch, 10, dt);
-      const bankRoll = stepCriticallyDamped(bankRollSpring, targetRoll, 11, dt);
-      const tailWhip = stepCriticallyDamped(tailWhipSpring, targetTailWhip, 8, dt);
+      const leanPitch = stepCriticallyDamped(leanPitchSpring, targetPitch, 14, dt);
+      const bankRoll = stepCriticallyDamped(bankRollSpring, targetRoll, 15, dt);
+      const tailWhip = stepCriticallyDamped(tailWhipSpring, targetTailWhip, 10, dt);
+      const jellyVal = stepUnderdampedSpring(squashSpring, 0, 18, 0.38, dt);
 
       const inertiaWeight =
         state === 'sleep' || state === 'roll' || state === 'spinFall' ? 0.1 : 1;
@@ -1157,6 +1262,14 @@ export function createCatController(
       localPose.chest.roll += bankRoll * 0.4 * inertiaWeight;
       localPose.head.roll -= bankRoll * 0.35 * inertiaWeight;
 
+      if (state !== 'sleep') {
+        localPose.root.squash = clamp(
+          localPose.root.squash + clamp(jellyVal, -0.1, 0.1),
+          -0.32,
+          0.32
+        );
+      }
+
       const speedEarPin = clamp(speed / 420, 0, 0.25) * inertiaWeight;
       localPose.earL.pitch -= speedEarPin;
       localPose.earR.pitch -= speedEarPin;
@@ -1165,7 +1278,7 @@ export function createCatController(
       localPose.tail.curlSide += tailWhip * 0.5 * inertiaWeight;
     }
 
-    // 6. Gaze tracking (head yaw + eye lookX / lookY)
+    // 6. Gaze tracking + adorable close-up cross-eyed derp when pointer hovers near face
     const gazeWeight =
       state === 'sleep' || state === 'spinFall' || state === 'roll'
         ? 0
@@ -1186,19 +1299,31 @@ export function createCatController(
       targetLookY = clamp((screenCat.y - targetScreenY) / 180, -0.6, 0.6) * gazeWeight;
     }
 
-    const gYaw = stepCriticallyDamped(gazeYawSpring, targetGazeYaw, 12, dt);
-    const gLookX = stepCriticallyDamped(gazeLookXSpring, targetLookX, 14, dt);
-    const gLookY = stepCriticallyDamped(gazeLookYSpring, targetLookY, 14, dt);
+    const gYaw = stepCriticallyDamped(gazeYawSpring, targetGazeYaw, 18, dt);
+    const gLookX = stepCriticallyDamped(gazeLookXSpring, targetLookX, 20, dt);
+    const gLookY = stepCriticallyDamped(gazeLookYSpring, targetLookY, 20, dt);
 
     localPose.head.yaw += gYaw;
     localPose.eyes.lookX = clamp(localPose.eyes.lookX + gLookX * 0.65, -1, 1);
     localPose.eyes.lookY = clamp(localPose.eyes.lookY + gLookY * 0.5, -1, 1);
 
-    // 7. 4-foot IK foot-locking step planner (prevents foot skating during idle/turns)
-    const useFootLocking =
-      state === 'idle' && speed < CONTROLLER_TUNING.walkExitSpeed;
+    const targetCloseDerp =
+      pointerPresent && (state === 'idle' || state === 'sit') && distToTarget < 64
+        ? 1 - smoothstep(14, 64, distToTarget)
+        : 0;
+    closeUpDerp = lerp(closeUpDerp, targetCloseDerp, 1 - Math.exp(-dt / 0.08));
+    if (closeUpDerp > 0.005) {
+      localPose.eyes.derp = clamp(localPose.eyes.derp + closeUpDerp * 0.55, -1, 1);
+      localPose.fx.blush = clamp(localPose.fx.blush + closeUpDerp * 0.2, 0, 1);
+    }
 
-    if (useFootLocking) {
+    // 7. 4-foot IK foot-locking step planner (fades smoothly to 0 by runBlend so running never snaps)
+    const runLockFade = 1 - smoothstep(0.1, 0.55, runBlend);
+    const speedLockFade =
+      1 - smoothstep(CONTROLLER_TUNING.walkExitSpeed, CONTROLLER_TUNING.walkEnterSpeed * 2.2, speed);
+    const footLockInfluence = isLocomotionState(state) ? runLockFade * speedLockFade : 0;
+
+    if (footLockInfluence > 0.02) {
       // Check which diagonal group is currently stepping so adjacent feet alternate cleanly
       let group0Stepping = false;
       let group1Stepping = false;
@@ -1208,6 +1333,8 @@ export function createCatController(
           else group1Stepping = true;
         }
       }
+
+      const maxCorr = CONTROLLER_TUNING.stepMaxCorrection * footLockInfluence;
 
       for (const leg of LEG_NAMES) {
         const fl = footLocks[leg];
@@ -1223,25 +1350,19 @@ export function createCatController(
             fl.stepT = 0;
             fl.plantedWx = fl.toWx;
             fl.plantedWz = fl.toWz;
-            emit('step', { leg, speed: Math.max(speed, Math.abs(yawVel) * 20) });
+            if (footLockInfluence > 0.5) {
+              emit('step', { leg, speed: Math.max(speed, Math.abs(yawVel) * 20) });
+            }
           } else {
             const ease = quinticEase(fl.stepT);
             const curWx = lerp(fl.fromWx, fl.toWx, ease);
             const curWz = lerp(fl.fromWz, fl.toWz, ease);
             const errLocal = worldToLocalXZ(curWx - idealWx, curWz - idealWz, heading);
             const arc = Math.sin(fl.stepT * Math.PI);
-            localPose[leg].x += clamp(
-              errLocal.x,
-              -CONTROLLER_TUNING.stepMaxCorrection,
-              CONTROLLER_TUNING.stepMaxCorrection
-            );
-            localPose[leg].z += clamp(
-              errLocal.z,
-              -CONTROLLER_TUNING.stepMaxCorrection,
-              CONTROLLER_TUNING.stepMaxCorrection
-            );
-            localPose[leg].y += CONTROLLER_TUNING.stepHeight * arc;
-            localPose[leg].curl += 0.45 * arc;
+            localPose[leg].x += clamp(errLocal.x * footLockInfluence, -maxCorr, maxCorr);
+            localPose[leg].z += clamp(errLocal.z * footLockInfluence, -maxCorr, maxCorr);
+            localPose[leg].y += CONTROLLER_TUNING.stepHeight * arc * footLockInfluence;
+            localPose[leg].curl += 0.45 * arc * footLockInfluence;
           }
         } else {
           const slipDist = Math.hypot(idealWx - fl.plantedWx, idealWz - fl.plantedWz);
@@ -1266,16 +1387,8 @@ export function createCatController(
               fl.plantedWz - idealWz,
               heading
             );
-            localPose[leg].x += clamp(
-              errLocal.x,
-              -CONTROLLER_TUNING.stepMaxCorrection,
-              CONTROLLER_TUNING.stepMaxCorrection
-            );
-            localPose[leg].z += clamp(
-              errLocal.z,
-              -CONTROLLER_TUNING.stepMaxCorrection,
-              CONTROLLER_TUNING.stepMaxCorrection
-            );
+            localPose[leg].x += clamp(errLocal.x * footLockInfluence, -maxCorr, maxCorr);
+            localPose[leg].z += clamp(errLocal.z * footLockInfluence, -maxCorr, maxCorr);
           }
         }
       }

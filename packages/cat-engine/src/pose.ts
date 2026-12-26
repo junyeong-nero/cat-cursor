@@ -22,8 +22,8 @@ export function createRestPose(): CatPoseData {
       phase: 0,
       ground: 1,
     },
-    eyes: { open: 1, lookX: 0, lookY: 0, happy: 0, dizzy: 0, phase: 0 },
-    mouth: { open: 0 },
+    eyes: { open: 1, lookX: 0, lookY: 0, happy: 0, dizzy: 0, derp: 0, phase: 0 },
+    mouth: { open: 0, blep: 0 },
     spinner: { alpha: 0, phase: 0 },
     shadow: { alpha: 1, scale: 1 },
     fx: {
@@ -36,6 +36,9 @@ export function createRestPose(): CatPoseData {
       meow: 0,
       loud: 0,
       boil: 0,
+      blush: 0,
+      sweat: 0,
+      snot: 0,
       phase: 0,
     },
   };
@@ -171,10 +174,12 @@ export function lerpPose(a: CatPoseData, b: CatPoseData, t: number): CatPoseData
       lookY: lerp(a.eyes.lookY, b.eyes.lookY, t),
       happy: lerp(a.eyes.happy, b.eyes.happy, t),
       dizzy: lerp(a.eyes.dizzy, b.eyes.dizzy, t),
+      derp: lerp(a.eyes.derp, b.eyes.derp, t),
       phase: lerp(a.eyes.phase, b.eyes.phase, t),
     },
     mouth: {
       open: lerp(a.mouth.open, b.mouth.open, t),
+      blep: lerp(a.mouth.blep, b.mouth.blep, t),
     },
     spinner: {
       alpha: lerp(a.spinner.alpha, b.spinner.alpha, t),
@@ -194,6 +199,9 @@ export function lerpPose(a: CatPoseData, b: CatPoseData, t: number): CatPoseData
       meow: lerp(a.fx.meow, b.fx.meow, t),
       loud: lerp(a.fx.loud, b.fx.loud, t),
       boil: lerp(a.fx.boil, b.fx.boil, t),
+      blush: lerp(a.fx.blush, b.fx.blush, t),
+      sweat: lerp(a.fx.sweat, b.fx.sweat, t),
+      snot: lerp(a.fx.snot, b.fx.snot, t),
       phase: lerp(a.fx.phase, b.fx.phase, t),
     },
   };

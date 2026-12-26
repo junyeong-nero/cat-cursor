@@ -264,6 +264,83 @@ describe('animation clips registry & invariants', () => {
       expect(high.legFL.y).toBeGreaterThan(low.legFL.y);
       expect(high.legFR.y).toBeGreaterThan(low.legFR.y);
       expect(high.chest.y).toBeGreaterThan(low.chest.y);
+      expect(high.fx.blush).toBeGreaterThan(0.3);
+      expect(high.mouth.blep).toBeGreaterThan(0.3);
+    });
+
+    it('run uses silky-smooth harmonic gallop with bounded frame-to-frame deltas and joyful expression', () => {
+      expect(CLIPS.run.duration).toBeCloseTo(0.4, 6);
+      expect(CLIPS.run.strideLength).toBe(106);
+
+      const samples = 64;
+      let prev = getClipPose('run', 0);
+      let maxRootYDelta = 0;
+      let maxPawZDelta = 0;
+      let maxSquashDelta = 0;
+
+      for (let i = 1; i <= samples; i++) {
+        const curr = getClipPose('run', i / samples);
+        expect(curr.mouth.blep).toBeGreaterThan(0.5);
+        expect(curr.fx.blush).toBeGreaterThan(0.25);
+        expect(curr.eyes.open).toBeGreaterThan(1.0);
+        expect(Math.abs(curr.root.squash)).toBeLessThanOrEqual(0.1);
+
+        maxRootYDelta = Math.max(maxRootYDelta, Math.abs(curr.root.y - prev.root.y));
+        maxSquashDelta = Math.max(maxSquashDelta, Math.abs(curr.root.squash - prev.root.squash));
+        for (const leg of ['legFL', 'legFR', 'legBL', 'legBR'] as const) {
+          maxPawZDelta = Math.max(maxPawZDelta, Math.abs(curr[leg].z - prev[leg].z));
+        }
+        prev = curr;
+      }
+
+      // Smooth C∞ waves keep step deltas small and uniform across all 64 samples
+      expect(maxRootYDelta).toBeLessThan(0.7);
+      expect(maxPawZDelta).toBeLessThan(2.5);
+      expect(maxSquashDelta).toBeLessThan(0.02);
+    });
+
+    it('drives new anime/derpy pose channels (derp, blep, blush, sweat, snot) across expressive clips', () => {
+      // Idle curious tilt + blep + mild derp + cozy blush
+      const idleTilt = getClipPose('idle', 0.24);
+      expect(Math.abs(idleTilt.head.roll)).toBeGreaterThanOrEqual(0.18);
+      expect(idleTilt.mouth.blep).toBeGreaterThan(0.7);
+      expect(idleTilt.eyes.derp).toBeGreaterThan(0.2);
+      expect(idleTilt.fx.blush).toBeGreaterThan(0.2);
+
+      // Loading "no thoughts, head empty" wall-eyed derp + full blep + sweat drop
+      const loadingTilt = getClipPose('loading', 0.25);
+      expect(Math.abs(loadingTilt.head.roll)).toBeGreaterThanOrEqual(0.3);
+      expect(loadingTilt.eyes.derp).toBeLessThanOrEqual(-0.8);
+      expect(loadingTilt.mouth.blep).toBe(1);
+      expect(loadingTilt.fx.sweat).toBeGreaterThan(0.3);
+
+      // Sleep snot bubble + sleepy blep + blush
+      const sleepPose = getClipPose('sleep', 0.45);
+      expect(sleepPose.fx.snot).toBe(1);
+      expect(sleepPose.mouth.blep).toBeGreaterThan(0.5);
+      expect(sleepPose.fx.blush).toBeGreaterThan(0.2);
+
+      // Purr360 full anime blush + cute blep
+      const purrMid = getClipPose('purr360', 0.5);
+      expect(purrMid.fx.blush).toBe(1);
+      expect(purrMid.mouth.blep).toBeGreaterThan(0.4);
+
+      // SpinFall goofy blep + sweat drop while toppled, cleanly reset at end
+      const spinToppled = getClipPose('spinFall', 0.65);
+      expect(spinToppled.mouth.blep).toBe(1);
+      expect(spinToppled.fx.sweat).toBe(1);
+      const spinEnd = getClipPose('spinFall', 1);
+      expect(spinEnd.mouth.blep).toBe(0);
+      expect(spinEnd.fx.sweat).toBe(0);
+
+      // Snappier paw swat timings & eager wide eyes
+      expect(CLIPS.pawLeft.duration).toBeCloseTo(0.32, 6);
+      expect(CLIPS.pawLeft.hitAt).toBeCloseTo(0.34, 6);
+      expect(CLIPS.pawBoth.duration).toBeCloseTo(0.4, 6);
+      expect(CLIPS.pawBoth.hitAt).toBeCloseTo(0.35, 6);
+      const swatHit = getClipPose('pawLeft', 0.34);
+      expect(swatHit.eyes.open).toBeGreaterThan(1.1);
+      expect(swatHit.fx.blush).toBeGreaterThan(0.3);
     });
   });
 });

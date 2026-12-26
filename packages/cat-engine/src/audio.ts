@@ -142,7 +142,7 @@ export function createCatAudio(): CatAudioEngine {
   }
 
   /**
-   * Expressive dual-oscillator formant-filtered meow with organic pitch contour.
+   * Bright, sweet, expressive feline meow with playful inflection variants & cute chirp onset.
    */
   function playMeow(loudness = 0.75): void {
     const audioCtx = getRunningContext();
@@ -150,39 +150,71 @@ export function createCatAudio(): CatAudioEngine {
 
     const loud = clamp(loudness, 0.1, 1);
     const now = audioCtx.currentTime;
-    const duration = randRange(0.36, 0.5) + loud * 0.1;
-    const baseFreq = randRange(510, 650) + loud * 75;
+    const variant = Math.floor(Math.random() * 3); // 0: sweet classic, 1: chirpy "mew?!", 2: bouncy "me-eow!"
+    const duration =
+      variant === 1
+        ? randRange(0.28, 0.36) + loud * 0.06
+        : randRange(0.35, 0.46) + loud * 0.09;
+    const baseFreq = randRange(590, 740) + loud * 85;
 
-    // Dual vocal oscillators: rich sawtooth + warm slightly detuned triangle octave
+    // Dual vocal oscillators: bright sawtooth + sweet slightly detuned triangle octave
     const osc1 = audioCtx.createOscillator();
     osc1.type = 'sawtooth';
     const osc2 = audioCtx.createOscillator();
     osc2.type = 'triangle';
 
     const osc1Gain = audioCtx.createGain();
-    osc1Gain.gain.setValueAtTime(0.62, now);
+    osc1Gain.gain.setValueAtTime(0.58, now);
     const osc2Gain = audioCtx.createGain();
-    osc2Gain.gain.setValueAtTime(0.28, now);
+    osc2Gain.gain.setValueAtTime(0.34, now);
 
-    // Subtle vocal vibrato
+    // Lively cute vocal vibrato
     const vibrato = audioCtx.createOscillator();
     vibrato.type = 'sine';
-    vibrato.frequency.setValueAtTime(randRange(5.2, 6.4), now);
+    vibrato.frequency.setValueAtTime(randRange(5.8, 7.2), now);
     const vibratoDepth = audioCtx.createGain();
-    vibratoDepth.gain.setValueAtTime(baseFreq * 0.02, now);
+    vibratoDepth.gain.setValueAtTime(baseFreq * 0.024, now);
     vibrato.connect(vibratoDepth);
     vibratoDepth.connect(osc1.frequency);
     vibratoDepth.connect(osc2.frequency);
 
-    // Pitch contour ("mee -> aa -> oww")
+    // Playful feline pitch contour variants
     const schedulePitch = (param: AudioParam, mult: number) => {
-      param.setValueAtTime(baseFreq * 0.86 * mult, now);
-      param.exponentialRampToValueAtTime(baseFreq * 1.28 * mult, now + duration * 0.24);
-      param.exponentialRampToValueAtTime(baseFreq * 1.16 * mult, now + duration * 0.58);
-      param.exponentialRampToValueAtTime(baseFreq * 0.72 * mult, now + duration);
+      if (variant === 1) {
+        // Chirpy inquisitive "mew?!" rising hook
+        param.setValueAtTime(baseFreq * 0.88 * mult, now);
+        param.exponentialRampToValueAtTime(baseFreq * 1.38 * mult, now + duration * 0.32);
+        param.exponentialRampToValueAtTime(baseFreq * 1.24 * mult, now + duration * 0.62);
+        param.exponentialRampToValueAtTime(baseFreq * 1.46 * mult, now + duration);
+      } else if (variant === 2) {
+        // Playful bouncy double-lift "me-eow!"
+        param.setValueAtTime(baseFreq * 0.84 * mult, now);
+        param.exponentialRampToValueAtTime(baseFreq * 1.32 * mult, now + duration * 0.22);
+        param.exponentialRampToValueAtTime(baseFreq * 1.08 * mult, now + duration * 0.44);
+        param.exponentialRampToValueAtTime(baseFreq * 1.26 * mult, now + duration * 0.64);
+        param.exponentialRampToValueAtTime(baseFreq * 0.82 * mult, now + duration);
+      } else {
+        // Classic sweet bright "mrr-ee-ow!"
+        param.setValueAtTime(baseFreq * 0.82 * mult, now);
+        param.exponentialRampToValueAtTime(baseFreq * 1.36 * mult, now + duration * 0.24);
+        param.exponentialRampToValueAtTime(baseFreq * 1.2 * mult, now + duration * 0.58);
+        param.exponentialRampToValueAtTime(baseFreq * 0.78 * mult, now + duration);
+      }
     };
     schedulePitch(osc1.frequency, 1);
-    schedulePitch(osc2.frequency, 2.004);
+    schedulePitch(osc2.frequency, 2.003);
+
+    // Cute tiny feline onset chirp ("prr/mrr" spark)
+    const chirp = audioCtx.createOscillator();
+    chirp.type = 'sine';
+    chirp.frequency.setValueAtTime(baseFreq * 0.72, now);
+    chirp.frequency.exponentialRampToValueAtTime(baseFreq * 1.42, now + 0.055);
+    const chirpGain = audioCtx.createGain();
+    chirpGain.gain.setValueAtTime(0.0001, now);
+    chirpGain.gain.linearRampToValueAtTime(0.16 * (0.5 + 0.5 * loud), now + 0.012);
+    chirpGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.065);
+    chirp.connect(chirpGain);
+    chirpGain.connect(masterGain);
 
     const sourceSum = audioCtx.createGain();
     osc1.connect(osc1Gain);
@@ -190,34 +222,34 @@ export function createCatAudio(): CatAudioEngine {
     osc1Gain.connect(sourceSum);
     osc2Gain.connect(sourceSum);
 
-    // Dual parallel feline vocal formants (vowel sweep "ee -> aa -> oo")
+    // Brighter sweet feline vocal formants (vowel sweep "ee -> aa -> oo")
     const formant1 = audioCtx.createBiquadFilter();
     formant1.type = 'bandpass';
-    formant1.Q.setValueAtTime(4.2, now);
-    formant1.frequency.setValueAtTime(760, now);
-    formant1.frequency.exponentialRampToValueAtTime(1380, now + duration * 0.34);
-    formant1.frequency.exponentialRampToValueAtTime(620, now + duration);
+    formant1.Q.setValueAtTime(4.0, now);
+    formant1.frequency.setValueAtTime(880, now);
+    formant1.frequency.exponentialRampToValueAtTime(1580, now + duration * 0.32);
+    formant1.frequency.exponentialRampToValueAtTime(720, now + duration);
 
     const formant2 = audioCtx.createBiquadFilter();
     formant2.type = 'bandpass';
-    formant2.Q.setValueAtTime(5.8, now);
-    formant2.frequency.setValueAtTime(2150, now);
-    formant2.frequency.exponentialRampToValueAtTime(2700, now + duration * 0.3);
-    formant2.frequency.exponentialRampToValueAtTime(1450, now + duration);
+    formant2.Q.setValueAtTime(5.4, now);
+    formant2.frequency.setValueAtTime(2350, now);
+    formant2.frequency.exponentialRampToValueAtTime(3050, now + duration * 0.28);
+    formant2.frequency.exponentialRampToValueAtTime(1680, now + duration);
 
     const f1Gain = audioCtx.createGain();
-    f1Gain.gain.setValueAtTime(0.85, now);
+    f1Gain.gain.setValueAtTime(0.86, now);
     const f2Gain = audioCtx.createGain();
-    f2Gain.gain.setValueAtTime(0.45, now);
+    f2Gain.gain.setValueAtTime(0.52, now);
 
     const warmthLP = audioCtx.createBiquadFilter();
     warmthLP.type = 'lowpass';
-    warmthLP.frequency.setValueAtTime(3400, now);
+    warmthLP.frequency.setValueAtTime(4100, now);
 
     const ampEnv = audioCtx.createGain();
-    const peakAmp = 0.26 * (0.45 + 0.55 * loud);
+    const peakAmp = 0.26 * (0.48 + 0.52 * loud);
     ampEnv.gain.setValueAtTime(0.0001, now);
-    ampEnv.gain.linearRampToValueAtTime(peakAmp, now + 0.032);
+    ampEnv.gain.linearRampToValueAtTime(peakAmp, now + 0.026);
     ampEnv.gain.setValueAtTime(peakAmp * 0.92, now + duration * 0.56);
     ampEnv.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
@@ -234,13 +266,15 @@ export function createCatAudio(): CatAudioEngine {
     osc1.start(now);
     osc2.start(now);
     vibrato.start(now);
+    chirp.start(now);
     osc1.stop(stopAt);
     osc2.stop(stopAt);
     vibrato.stop(stopAt);
+    chirp.stop(now + 0.075);
   }
 
   /**
-   * Soft playful paw tap/thump (double tap when `both` is true).
+   * Crisp playful cartoon "bop/pop" + soft paw tap (double bop when `both` is true).
    */
   function playSwat(both = false): void {
     const audioCtx = getRunningContext();
@@ -249,46 +283,63 @@ export function createCatAudio(): CatAudioEngine {
     const triggerTap = (offsetSec: number, pitchScale: number, gainScale: number) => {
       const start = audioCtx.currentTime + offsetSec;
 
-      // Soft paw pad membrane thump
+      // Crisp cartoon bubble "pop/bop" pitch-drop
+      const popOsc = audioCtx.createOscillator();
+      popOsc.type = 'sine';
+      const popStart = randRange(340, 420) * pitchScale;
+      popOsc.frequency.setValueAtTime(popStart, start);
+      popOsc.frequency.exponentialRampToValueAtTime(108 * pitchScale, start + 0.055);
+
+      const popGain = audioCtx.createGain();
+      popGain.gain.setValueAtTime(0.0001, start);
+      popGain.gain.linearRampToValueAtTime(0.2 * gainScale, start + 0.003);
+      popGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.062);
+
+      popOsc.connect(popGain);
+      popGain.connect(masterGain!);
+      popOsc.start(start);
+      popOsc.stop(start + 0.07);
+
+      // Soft padded paw-tap thump underneath
       const thumpOsc = audioCtx.createOscillator();
       thumpOsc.type = 'triangle';
-      const startFreq = randRange(155, 185) * pitchScale;
+      const startFreq = randRange(175, 205) * pitchScale;
       thumpOsc.frequency.setValueAtTime(startFreq, start);
-      thumpOsc.frequency.exponentialRampToValueAtTime(56 * pitchScale, start + 0.075);
+      thumpOsc.frequency.exponentialRampToValueAtTime(64 * pitchScale, start + 0.065);
 
       const thumpGain = audioCtx.createGain();
       thumpGain.gain.setValueAtTime(0.0001, start);
-      thumpGain.gain.linearRampToValueAtTime(0.22 * gainScale, start + 0.006);
-      thumpGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.085);
+      thumpGain.gain.linearRampToValueAtTime(0.16 * gainScale, start + 0.004);
+      thumpGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.075);
 
       thumpOsc.connect(thumpGain);
       thumpGain.connect(masterGain!);
       thumpOsc.start(start);
-      thumpOsc.stop(start + 0.095);
+      thumpOsc.stop(start + 0.085);
 
-      // Soft furry swipe / pad brush noise
+      // Soft furry swipe brush noise
       const noise = audioCtx.createBufferSource();
       noise.buffer = getNoiseBuffer(audioCtx);
       const bp = audioCtx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(randRange(820, 1080) * pitchScale, start);
-      bp.Q.setValueAtTime(1.8, start);
+      bp.frequency.setValueAtTime(randRange(960, 1240) * pitchScale, start);
+      bp.Q.setValueAtTime(2.0, start);
 
       const noiseGain = audioCtx.createGain();
       noiseGain.gain.setValueAtTime(0.0001, start);
-      noiseGain.gain.linearRampToValueAtTime(0.085 * gainScale, start + 0.008);
-      noiseGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.055);
+      noiseGain.gain.linearRampToValueAtTime(0.07 * gainScale, start + 0.006);
+      noiseGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.048);
 
       noise.connect(bp);
       bp.connect(noiseGain);
       noiseGain.connect(masterGain!);
       noise.start(start);
-      noise.stop(start + 0.065);
+      noise.stop(start + 0.055);
     };
 
     triggerTap(0, 1, 1);
     if (both) {
-      triggerTap(0.032, 0.9, 0.92);
+      triggerTap(0.036, 1.14, 0.94);
     }
   }
 
@@ -405,7 +456,7 @@ export function createCatAudio(): CatAudioEngine {
   }
 
   /**
-   * Playful tumble warble & sparkling star-twinkle chimes.
+   * Hilarious cartoon springy boing-wobble & sparkling star-twinkle chimes.
    */
   function playDizzy(): void {
     const audioCtx = getRunningContext();
@@ -413,49 +464,70 @@ export function createCatAudio(): CatAudioEngine {
 
     const now = audioCtx.currentTime;
 
-    // Playful descending comic warble
-    const warble = audioCtx.createOscillator();
-    warble.type = 'sine';
-    warble.frequency.setValueAtTime(340, now);
-    warble.frequency.exponentialRampToValueAtTime(135, now + 0.26);
+    // Springy cartoon "boing-oing-oing" pitch bounce
+    const boing = audioCtx.createOscillator();
+    boing.type = 'triangle';
+    boing.frequency.setValueAtTime(210, now);
+    boing.frequency.exponentialRampToValueAtTime(520, now + 0.09);
+    boing.frequency.exponentialRampToValueAtTime(260, now + 0.22);
+    boing.frequency.exponentialRampToValueAtTime(165, now + 0.42);
+
+    const boingSub = audioCtx.createOscillator();
+    boingSub.type = 'sine';
+    boingSub.frequency.setValueAtTime(140, now);
+    boingSub.frequency.exponentialRampToValueAtTime(340, now + 0.09);
+    boingSub.frequency.exponentialRampToValueAtTime(125, now + 0.42);
 
     const wobLfo = audioCtx.createOscillator();
     wobLfo.type = 'sine';
-    wobLfo.frequency.setValueAtTime(14, now);
+    wobLfo.frequency.setValueAtTime(18.5, now);
     const wobDepth = audioCtx.createGain();
-    wobDepth.gain.setValueAtTime(22, now);
+    wobDepth.gain.setValueAtTime(54, now);
+    wobDepth.gain.exponentialRampToValueAtTime(10, now + 0.42);
     wobLfo.connect(wobDepth);
-    wobDepth.connect(warble.frequency);
+    wobDepth.connect(boing.frequency);
+    wobDepth.connect(boingSub.frequency);
 
-    const warbleGain = audioCtx.createGain();
-    warbleGain.gain.setValueAtTime(0.0001, now);
-    warbleGain.gain.linearRampToValueAtTime(0.14, now + 0.02);
-    warbleGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+    const boingLP = audioCtx.createBiquadFilter();
+    boingLP.type = 'lowpass';
+    boingLP.frequency.setValueAtTime(1800, now);
 
-    warble.connect(warbleGain);
-    warbleGain.connect(masterGain);
-    warble.start(now);
+    const boingGain = audioCtx.createGain();
+    boingGain.gain.setValueAtTime(0.0001, now);
+    boingGain.gain.linearRampToValueAtTime(0.18, now + 0.014);
+    boingGain.gain.setValueAtTime(0.15, now + 0.16);
+    boingGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.44);
+
+    boing.connect(boingLP);
+    boingSub.connect(boingLP);
+    boingLP.connect(boingGain);
+    boingGain.connect(masterGain);
+
+    boing.start(now);
+    boingSub.start(now);
     wobLfo.start(now);
-    warble.stop(now + 0.3);
-    wobLfo.stop(now + 0.3);
+    boing.stop(now + 0.46);
+    boingSub.stop(now + 0.46);
+    wobLfo.stop(now + 0.46);
 
-    // Orbiting star-twinkle pentatonic chimes
-    const chimes = [1046.5, 1318.5, 1568.0, 2093.0];
+    // Sparkling cartoon star-twinkle chimes
+    const chimes = [1174.7, 1480.0, 1760.0, 2349.3, 2637.0];
     chimes.forEach((freq, idx) => {
-      const start = now + 0.14 + idx * 0.095;
+      const start = now + 0.12 + idx * 0.075;
       const bell = audioCtx.createOscillator();
       bell.type = 'sine';
       bell.frequency.setValueAtTime(freq * randRange(0.985, 1.015), start);
+      bell.frequency.exponentialRampToValueAtTime(freq * 1.03, start + 0.18);
 
       const bellGain = audioCtx.createGain();
       bellGain.gain.setValueAtTime(0.0001, start);
-      bellGain.gain.linearRampToValueAtTime(0.08, start + 0.01);
-      bellGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.32);
+      bellGain.gain.linearRampToValueAtTime(0.085, start + 0.008);
+      bellGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.3);
 
       bell.connect(bellGain);
       bellGain.connect(masterGain!);
       bell.start(start);
-      bell.stop(start + 0.35);
+      bell.stop(start + 0.33);
     });
   }
 
@@ -519,46 +591,62 @@ export function createCatAudio(): CatAudioEngine {
   }
 
   /**
-   * Cozy affectionate "mrrp!" wake-up trill.
+   * Extra adorable affectionate feline "mrrp!" wake-up trill.
    */
   function playWake(): void {
     const audioCtx = getRunningContext();
     if (!audioCtx || !masterGain) return;
 
     const now = audioCtx.currentTime;
-    const dur = 0.22;
+    const dur = 0.24;
+    const f0 = randRange(415, 480);
 
     const osc = audioCtx.createOscillator();
     osc.type = 'triangle';
-    const f0 = randRange(360, 420);
     osc.frequency.setValueAtTime(f0, now);
-    osc.frequency.exponentialRampToValueAtTime(f0 * 1.72, now + dur * 0.85);
+    osc.frequency.exponentialRampToValueAtTime(f0 * 1.48, now + dur * 0.52);
+    osc.frequency.exponentialRampToValueAtTime(f0 * 1.92, now + dur * 0.92);
 
-    // Classic feline wake-up trill modulation (~24 Hz)
+    // Sweet upper harmonic sparkle for cute "mrrp!" overtone
+    const harm = audioCtx.createOscillator();
+    harm.type = 'sine';
+    harm.frequency.setValueAtTime(f0 * 2.0, now);
+    harm.frequency.exponentialRampToValueAtTime(f0 * 2.96, now + dur * 0.52);
+    harm.frequency.exponentialRampToValueAtTime(f0 * 3.84, now + dur * 0.92);
+    const harmGain = audioCtx.createGain();
+    harmGain.gain.setValueAtTime(0.28, now);
+
+    // Classic bubbly feline wake-up trill modulation (~27 Hz)
     const trill = audioCtx.createOscillator();
     trill.type = 'sine';
-    trill.frequency.setValueAtTime(24, now);
+    trill.frequency.setValueAtTime(27, now);
     const trillDepth = audioCtx.createGain();
-    trillDepth.gain.setValueAtTime(18, now);
+    trillDepth.gain.setValueAtTime(24, now);
     trill.connect(trillDepth);
     trillDepth.connect(osc.frequency);
+    trillDepth.connect(harm.frequency);
 
     const lp = audioCtx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(1600, now);
+    lp.frequency.setValueAtTime(2400, now);
 
     const g = audioCtx.createGain();
     g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(0.11, now + 0.035);
+    g.gain.linearRampToValueAtTime(0.14, now + 0.025);
+    g.gain.setValueAtTime(0.13, now + dur * 0.65);
     g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
     osc.connect(lp);
+    harm.connect(harmGain);
+    harmGain.connect(lp);
     lp.connect(g);
     g.connect(masterGain);
 
     osc.start(now);
+    harm.start(now);
     trill.start(now);
     osc.stop(now + dur + 0.03);
+    harm.stop(now + dur + 0.03);
     trill.stop(now + dur + 0.03);
   }
 
