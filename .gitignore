@@ -1,0 +1,13 @@
+node_modules/
+dist/
+build/
+out/
+release/
+*.log
+.DS_Store
+.env
+.env.*
+coverage/
+.playwright-artifacts/
+packages/desktop/native/bin/
+packages/desktop/renderer-dist/

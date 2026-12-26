@@ -1,0 +1,22 @@
+{
+  "name": "cat-cursor-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Clean-room open-source Cat Cursor: procedural 3D-to-2D SDF cat engine, landing showcase, interactive playground, and cross-platform desktop cursor overlay.",
+  "license": "MIT",
+  "packageManager": "pnpm@12.26.0",
+  "scripts": {
+    "dev": "pnpm --filter @cat-cursor/web dev",
+    "dev:desktop": "pnpm --filter @cat-cursor/desktop dev",
+    "build": "pnpm -r build",
+    "build:engine": "pnpm --filter @cat-cursor/engine build",
+    "build:web": "pnpm --filter @cat-cursor/web build",
+    "build:desktop": "pnpm --filter @cat-cursor/desktop build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}

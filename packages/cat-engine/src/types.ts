@@ -1,0 +1,332 @@
+export interface Vec2 {
+  x: number;
+  y: number;
+}
+
+export interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface ProjectedPoint {
+  x: number;
+  y: number;
+  depth: number;
+}
+
+export type LegName = 'legFL' | 'legFR' | 'legBL' | 'legBR';
+
+export interface PoseRoot {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  pivotY: number;
+  squash: number;
+}
+
+export interface PoseTorsoPart {
+  x: number;
+  y: number;
+  z: number;
+  roll: number;
+}
+
+export interface PoseHead {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
+}
+
+export interface PoseEar {
+  pitch: number;
+  splay: number;
+}
+
+export interface PoseLeg {
+  x: number;
+  y: number;
+  z: number;
+  curl: number;
+}
+
+export interface PoseTail {
+  lift: number;
+  side: number;
+  curlUp: number;
+  curlSide: number;
+  wave: number;
+  phase: number;
+  ground: number;
+}
+
+export interface PoseEyes {
+  open: number;
+  lookX: number;
+  lookY: number;
+  happy: number;
+  dizzy: number;
+  phase: number;
+}
+
+export interface PoseMouth {
+  open: number;
+}
+
+export interface PoseSpinner {
+  alpha: number;
+  phase: number;
+}
+
+export interface PoseShadow {
+  alpha: number;
+  scale: number;
+}
+
+export interface PoseFx {
+  zzz: number;
+  hearts: number;
+  stars: number;
+  impactL: number;
+  impactR: number;
+  purr: number;
+  meow: number;
+  loud: number;
+  boil: number;
+  phase: number;
+}
+
+export interface CatPoseData {
+  root: PoseRoot;
+  pelvis: PoseTorsoPart;
+  chest: PoseTorsoPart;
+  head: PoseHead;
+  earL: PoseEar;
+  earR: PoseEar;
+  legFL: PoseLeg;
+  legFR: PoseLeg;
+  legBL: PoseLeg;
+  legBR: PoseLeg;
+  tail: PoseTail;
+  eyes: PoseEyes;
+  mouth: PoseMouth;
+  spinner: PoseSpinner;
+  shadow: PoseShadow;
+  fx: PoseFx;
+}
+
+export type DeepPartialPose = {
+  [K in keyof CatPoseData]?: Partial<CatPoseData[K]>;
+};
+
+export interface RootTransform {
+  lift: number;
+  scaleXZ: number;
+  squashY: number;
+  dir: (v: Vec3) => Vec3;
+  vec: (v: Vec3) => Vec3;
+  point: (v: Vec3) => Vec3;
+}
+
+export interface SolvedLeg {
+  hip: Vec3;
+  knee: Vec3;
+  paw: Vec3;
+  foot: Vec3;
+  toe: Vec3;
+  dir: Vec3;
+  side: 1 | -1;
+  front: boolean;
+  floor: Vec3;
+}
+
+export interface SolvedEar {
+  base: Vec3;
+  tip: Vec3;
+}
+
+export interface HeadAxes {
+  x: Vec3;
+  y: Vec3;
+  z: Vec3;
+}
+
+export interface SolvedSkeleton {
+  root: Vec3;
+  pelvis: Vec3;
+  spine: Vec3;
+  chest: Vec3;
+  neck: Vec3;
+  head: Vec3;
+  earL: SolvedEar;
+  earR: SolvedEar;
+  legFL: SolvedLeg;
+  legFR: SolvedLeg;
+  legBL: SolvedLeg;
+  legBR: SolvedLeg;
+  tail: Vec3[];
+  headAxes: HeadAxes;
+  internal: {
+    transform: RootTransform;
+    spineMid: Vec3;
+    neckControl: Vec3;
+    backNormal: Vec3;
+    upright: number;
+    spineLength: number;
+    tailRadius: (index: number) => number;
+    headPoint: (x: number, y: number, z: number) => Vec3;
+    chestSphereIndex: number;
+  };
+}
+
+export type CoatId = 'black' | 'orange' | 'tuxedo' | 'calico' | 'siamese' | 'white';
+
+export type CoatPattern = 'solid' | 'tabby' | 'tuxedo' | 'calico' | 'siamese';
+
+export interface CoatStyle {
+  id: CoatId;
+  label: string;
+  swatch: string;
+  accent: string;
+  fur: string;
+  rim: string;
+  eye: string;
+  eyeSecondary?: string;
+  lid: string;
+  pupil: string | null;
+  spinnerColors: [[number, number, number], [number, number, number]];
+  pattern: CoatPattern;
+  stripeColor?: string;
+  patchColor?: string;
+  secondaryPatchColor?: string;
+  bibColor?: string;
+  pointColor?: string;
+  mouth: string;
+  tongue: string;
+}
+
+export interface RenderOptions {
+  x?: number;
+  y?: number;
+  scale?: number;
+  coat?: CoatId;
+  shadow?: boolean;
+  outline?: boolean;
+  rim?: boolean;
+  fx?: boolean;
+  debugBones?: boolean;
+  viewBounds?: [number, number, number, number];
+}
+
+export type ClipName =
+  | 'idle'
+  | 'walk'
+  | 'run'
+  | 'sit'
+  | 'loading'
+  | 'lieDown'
+  | 'sleep'
+  | 'wake'
+  | 'pawLeft'
+  | 'pawRight'
+  | 'pawBoth'
+  | 'spinFall'
+  | 'purr360'
+  | 'stretch'
+  | 'meow'
+  | 'roll';
+
+export interface ClipDefinition {
+  id: ClipName;
+  label: string;
+  duration: number;
+  loop: boolean;
+  frames: number;
+  pose: (t: number, heading?: number) => CatPoseData;
+  next?: ClipName;
+  strideLength?: number;
+  hitAt?: number;
+  reach?: { x: number; z: number };
+}
+
+export type PawSide = 'left' | 'right' | 'both';
+
+export interface ControllerOptions {
+  x?: number;
+  y?: number;
+  scale?: number;
+  reducedMotion?: boolean;
+  heading?: number;
+}
+
+export interface GrabOptions {
+  height?: number;
+  dy?: number;
+  until?: number;
+}
+
+export interface ControllerSnapshot {
+  pose: CatPoseData;
+  x: number;
+  y: number;
+  scale: number;
+  state: ClipName;
+  heading: number;
+  speed: number;
+  hotspot: Vec2;
+  grip: { x: number; y: number; gripAmount: number; active: boolean } | null;
+  distanceFromTarget: number;
+}
+
+export interface ControllerEventMap {
+  state: { state: ClipName; prev: ClipName };
+  hit: { side: PawSide; x: number; y: number };
+  meow: { loud: number };
+  step: { leg: LegName; speed: number };
+}
+
+export interface CatControllerInstance {
+  pointerMove: (x: number, y: number, timestampMs?: number) => void;
+  pointerLeave: () => void;
+  press: (side: PawSide, x?: number, y?: number, timestampMs?: number) => void;
+  scroll: (deltaX: number, deltaY: number, timestampMs?: number) => void;
+  meow: (loudness?: number) => void;
+  grab: (options?: GrabOptions) => boolean;
+  drop: () => void;
+  trigger: (clip: ClipName) => void;
+  update: (dtSeconds: number, timestampMs?: number) => ControllerSnapshot;
+  setLoading: (loading: boolean) => void;
+  setBounds: (width: number, height: number) => void;
+  setScale: (scale: number) => void;
+  setReducedMotion: (reduced: boolean) => void;
+  on: <K extends keyof ControllerEventMap>(
+    event: K,
+    listener: (payload: ControllerEventMap[K]) => void
+  ) => () => void;
+  attach: (target?: Window, options?: { touchLift?: number }) => () => void;
+  readonly state: ClipName;
+  readonly heading: number;
+}
+
+export interface CatAudioEngine {
+  unlock: () => void;
+  setEnabled: (enabled: boolean) => void;
+  isEnabled: () => boolean;
+  setVolume: (volume: number) => void;
+  getVolume: () => number;
+  playMeow: (loudness?: number) => void;
+  playSwat: (both?: boolean) => void;
+  playPurr: (durationSec?: number) => void;
+  stopPurr: () => void;
+  playDizzy: () => void;
+  playStep: (intensity?: number) => void;
+  playRoll: (speed?: number) => void;
+  playWake: () => void;
+  dispose: () => void;
+}
