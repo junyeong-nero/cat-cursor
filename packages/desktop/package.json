@@ -1,0 +1,50 @@
+{
+  "name": "@cat-cursor/desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cross-platform desktop cat cursor overlay app (macOS, Windows, Linux X11)",
+  "main": "dist/main.js",
+  "scripts": {
+    "dev": "pnpm run build && electron .",
+    "build": "pnpm run build:ts && pnpm run build:renderer && pnpm run build:native",
+    "build:ts": "tsc -p tsconfig.json",
+    "build:renderer": "vite build --config vite.renderer.config.ts",
+    "build:native": "node scripts/build-native.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
+    "test": "vitest run",
+    "package": "pnpm run build && electron-builder"
+  },
+  "dependencies": {
+    "@cat-cursor/engine": "workspace:*"
+  },
+  "devDependencies": {
+    "electron": "^35.1.3",
+    "electron-builder": "^26.0.12",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.2"
+  },
+  "build": {
+    "appId": "com.junyeongnero.catcursor",
+    "productName": "Cat Cursor",
+    "files": [
+      "dist/**/*",
+      "renderer-dist/**/*",
+      "native/bin/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "native/bin/**/*"
+    ],
+    "mac": {
+      "category": "public.app-category.entertainment",
+      "target": ["dmg", "zip"]
+    },
+    "win": {
+      "target": ["nsis", "portable"]
+    },
+    "linux": {
+      "category": "Utility",
+      "target": ["AppImage", "deb"]
+    }
+  }
+}

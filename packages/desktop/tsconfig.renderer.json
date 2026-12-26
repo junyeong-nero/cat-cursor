@@ -1,0 +1,7 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true
+  },
+  "include": ["src/renderer.ts", "src/ipc-types.ts", "vite.renderer.config.ts"]
+}
