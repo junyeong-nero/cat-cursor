@@ -3,5 +3,5 @@
   "compilerOptions": {
     "noEmit": true
   },
-  "include": ["src/renderer.ts", "src/ipc-types.ts", "vite.renderer.config.ts"]
+  "include": ["src/renderer.ts", "src/size-popup.ts", "src/ipc-types.ts", "vite.renderer.config.ts"]
 }

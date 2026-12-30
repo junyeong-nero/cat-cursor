@@ -16,6 +16,8 @@ const IPC_CHANNELS = {
   BOUNDS: 'cat-desktop:bounds',
   TRICK: 'cat-desktop:trick',
   MEOW: 'cat-desktop:meow',
+  SET_SCALE: 'cat-desktop:set-scale',
+  CLOSE_SIZE_POPUP: 'cat-desktop:close-size-popup',
 } as const;
 
 function subscribe<T>(channel: string, listener: (payload: T) => void): () => void {
@@ -37,6 +39,12 @@ const bridge: CatDesktopBridge = {
   onBounds: (listener) => subscribe<OverlayBounds>(IPC_CHANNELS.BOUNDS, listener),
   onTrick: (listener) => subscribe<ClipName>(IPC_CHANNELS.TRICK, listener),
   onMeow: (listener) => subscribe<number | undefined>(IPC_CHANNELS.MEOW, listener),
+  setScale: (scale, commit = false) => {
+    ipcRenderer.send(IPC_CHANNELS.SET_SCALE, { scale, commit });
+  },
+  closeSizePopup: () => {
+    ipcRenderer.send(IPC_CHANNELS.CLOSE_SIZE_POPUP);
+  },
 };
 
 contextBridge.exposeInMainWorld('catDesktop', bridge);

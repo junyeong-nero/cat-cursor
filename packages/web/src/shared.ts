@@ -40,6 +40,37 @@ export const ALL_CLIPS: readonly ClipName[] = [
 const COAT_KEY = 'cat-cursor:coat';
 const SOUND_KEY = 'cat-cursor:sound';
 const VOLUME_KEY = 'cat-cursor:volume';
+const SIZE_KEY = 'cat-cursor:size';
+
+export const SIZE_SCALE_MIN = 0.5;
+export const SIZE_SCALE_MAX = 2.2;
+export const DEFAULT_SIZE_SCALE = 1.0;
+
+export function clampSizeScale(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_SIZE_SCALE;
+  return Math.min(SIZE_SCALE_MAX, Math.max(SIZE_SCALE_MIN, Math.round(value * 20) / 20));
+}
+
+export function loadSavedSizeScale(): number {
+  try {
+    const raw = window.localStorage.getItem(SIZE_KEY);
+    if (raw !== null) {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed)) return clampSizeScale(parsed);
+    }
+  } catch {
+    // Ignore storage unavailability
+  }
+  return DEFAULT_SIZE_SCALE;
+}
+
+export function saveSizeScale(scale: number): void {
+  try {
+    window.localStorage.setItem(SIZE_KEY, String(clampSizeScale(scale)));
+  } catch {
+    // Ignore storage unavailability
+  }
+}
 
 let cachedBaseScale: number | null = null;
 

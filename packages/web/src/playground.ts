@@ -26,15 +26,20 @@ import {
 import {
   ALL_CLIPS,
   ORDERED_COATS,
+  SIZE_SCALE_MAX,
+  SIZE_SCALE_MIN,
+  clampSizeScale,
   getEngineBaseScale,
   isEditableElement,
   isFinePointer,
   isInteractiveTarget,
   loadSavedCoat,
+  loadSavedSizeScale,
   loadSavedVolume,
   loadSoundEnabled,
   prefersReducedMotion,
   saveCoat,
+  saveSizeScale,
   saveSoundEnabled,
   saveVolume,
   sizeCanvasHiDPI,
@@ -95,6 +100,7 @@ function initPlayground(): void {
 
   let activeView: PlaygroundView = 'play';
   let activeCoat: CoatId = loadSavedCoat();
+  let sizeScale = loadSavedSizeScale();
   let soundEnabled = loadSoundEnabled();
   let soundVolume = loadSavedVolume();
   let playShowBones = false;
@@ -260,9 +266,31 @@ function initPlayground(): void {
   const playController = createCatController({
     x: window.innerWidth * 0.45,
     y: window.innerHeight * 0.52,
+    scale: baseScale * sizeScale,
     reducedMotion,
   });
   playController.setBounds(window.innerWidth, window.innerHeight);
+
+  // Size seekbar wiring (updates Play cursor cat & Square Playground live)
+  const pgSizeSlider = document.getElementById('pg-size-slider') as HTMLInputElement | null;
+  const pgSizeValue = document.getElementById('pg-size-value');
+  const syncPgSizeUi = (): void => {
+    const pct = ((sizeScale - SIZE_SCALE_MIN) / (SIZE_SCALE_MAX - SIZE_SCALE_MIN)) * 100;
+    if (pgSizeSlider) {
+      pgSizeSlider.value = String(sizeScale);
+      pgSizeSlider.style.setProperty('--size-pct', `${pct.toFixed(1)}%`);
+    }
+    if (pgSizeValue) {
+      pgSizeValue.textContent = `${sizeScale.toFixed(2)}×`;
+    }
+  };
+  pgSizeSlider?.addEventListener('input', () => {
+    sizeScale = clampSizeScale(Number(pgSizeSlider.value));
+    playController.setScale(baseScale * sizeScale);
+    saveSizeScale(sizeScale);
+    syncPgSizeUi();
+  });
+  syncPgSizeUi();
   let detachPlayController: (() => void) | null = null;
   const syncPlayControllerAttachment = (): void => {
     const shouldAttach = activeView === 'play';
@@ -1109,7 +1137,7 @@ function initPlayground(): void {
 
     if (squareMode === 'playground') {
       sqController.setBounds(rect.width, rect.height);
-      sqController.setScale(baseScale * (rect.width / 380));
+      sqController.setScale(baseScale * (rect.width / 380) * sizeScale);
       if (!sqCentered) {
         sqCentered = true;
         sqController.pointerMove(rect.width * 0.44, rect.height * 0.62, now);

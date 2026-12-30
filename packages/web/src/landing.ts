@@ -34,15 +34,20 @@ import {
 } from './icons.js';
 import {
   ORDERED_COATS,
+  SIZE_SCALE_MAX,
+  SIZE_SCALE_MIN,
+  clampSizeScale,
   getEngineBaseScale,
   isEditableElement,
   isFinePointer,
   isInteractiveTarget,
   loadSavedCoat,
+  loadSavedSizeScale,
   loadSavedVolume,
   loadSoundEnabled,
   prefersReducedMotion,
   saveCoat,
+  saveSizeScale,
   saveSoundEnabled,
   sizeCanvasHiDPI,
   wireAudioToController,
@@ -149,6 +154,7 @@ function initLanding(): void {
   const baseScale = getEngineBaseScale();
   const reducedMotion = prefersReducedMotion();
   let activeCoat: CoatId = loadSavedCoat();
+  let sizeScale = loadSavedSizeScale();
   let soundEnabled = loadSoundEnabled();
   let cursorPaused = false;
 
@@ -398,10 +404,32 @@ function initLanding(): void {
   const controller = createCatController({
     x: window.innerWidth * 0.32,
     y: window.innerHeight * 0.62,
+    scale: baseScale * sizeScale,
     reducedMotion,
   });
   controller.setBounds(window.innerWidth, window.innerHeight);
   const unwireAudio = wireAudioToController(controller, audio);
+
+  // Size seekbar wiring (cursor cat + proportional hero response)
+  const sizeSliderEl = document.getElementById('size-slider') as HTMLInputElement | null;
+  const sizeValueEl = document.getElementById('size-value');
+  const syncSizeUi = (): void => {
+    const pct = ((sizeScale - SIZE_SCALE_MIN) / (SIZE_SCALE_MAX - SIZE_SCALE_MIN)) * 100;
+    if (sizeSliderEl) {
+      sizeSliderEl.value = String(sizeScale);
+      sizeSliderEl.style.setProperty('--size-pct', `${pct.toFixed(1)}%`);
+    }
+    if (sizeValueEl) {
+      sizeValueEl.textContent = `${sizeScale.toFixed(2)}×`;
+    }
+  };
+  sizeSliderEl?.addEventListener('input', () => {
+    sizeScale = clampSizeScale(Number(sizeSliderEl.value));
+    controller.setScale(baseScale * sizeScale);
+    saveSizeScale(sizeScale);
+    syncSizeUi();
+  });
+  syncSizeUi();
 
   const finePointer = isFinePointer();
   let pointerInside = false;
@@ -561,7 +589,8 @@ function initLanding(): void {
       }
     }
 
-    const heroScale = baseScale * (Math.min(rect.width, rect.height) / 142);
+    const heroMultiplier = clamp(0.76 + (sizeScale - 0.5) * 0.24, 0.72, 1.18);
+    const heroScale = baseScale * (Math.min(rect.width, rect.height) / 142) * heroMultiplier;
     drawCat(ctx, pose, {
       x: cx,
       y: cy - rect.height * 0.02,

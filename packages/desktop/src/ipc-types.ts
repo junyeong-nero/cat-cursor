@@ -83,6 +83,8 @@ export const IPC_CHANNELS = {
   BOUNDS: 'cat-desktop:bounds',
   TRICK: 'cat-desktop:trick',
   MEOW: 'cat-desktop:meow',
+  SET_SCALE: 'cat-desktop:set-scale',
+  CLOSE_SIZE_POPUP: 'cat-desktop:close-size-popup',
 } as const;
 
 export interface CatDesktopBridge {
@@ -94,6 +96,8 @@ export interface CatDesktopBridge {
   onBounds: (listener: (bounds: OverlayBounds) => void) => () => void;
   onTrick: (listener: (clip: ClipName) => void) => () => void;
   onMeow: (listener: (loudness?: number) => void) => () => void;
+  setScale: (scale: number, commit?: boolean) => void;
+  closeSizePopup: () => void;
 }
 
 declare global {

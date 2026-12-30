@@ -24,7 +24,7 @@ import {
   openMacAccessibilitySettings,
   type InputTrackerStatus,
 } from './native-hook';
-import { COAT_IDS, loadSettings, updateSettings } from './settings';
+import { COAT_IDS, loadSettings, sanitizeSettings, saveSettings, updateSettings } from './settings';
 
 const COAT_OPTIONS: ReadonlyArray<{ id: CoatId; label: string }> = [
   { id: 'black', label: 'Black' },
@@ -59,6 +59,7 @@ const TRICK_OPTIONS: ReadonlyArray<{ label: string; clip: ClipName; accelerator?
 ];
 
 let overlayWindow: BrowserWindow | null = null;
+let sizePopupWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let tracker: GlobalInputTracker | null = null;
 let settings: DesktopSettings;
@@ -263,6 +264,13 @@ function sendToOverlay<T>(channel: string, payload: T): void {
   overlayWindow.webContents.send(channel, payload);
 }
 
+function sendToSizePopup<T>(channel: string, payload: T): void {
+  if (!sizePopupWindow || sizePopupWindow.isDestroyed()) {
+    return;
+  }
+  sizePopupWindow.webContents.send(channel, payload);
+}
+
 function readWindowContentBounds(win: BrowserWindow): OverlayBounds {
   const b = win.getContentBounds();
   return {
@@ -311,6 +319,7 @@ function applySettingsPatch(patch: Partial<DesktopSettings>): void {
   }
 
   sendToOverlay(IPC_CHANNELS.SETTINGS, settings);
+  sendToSizePopup(IPC_CHANNELS.SETTINGS, settings);
   rebuildTrayMenu();
 }
 
@@ -393,6 +402,94 @@ function createOverlayWindow(): BrowserWindow {
   return win;
 }
 
+function positionSizePopup(win: BrowserWindow): void {
+  const popupW = 296;
+  const popupH = 128;
+  const cursor = screen.getCursorScreenPoint();
+  const display = screen.getDisplayNearestPoint(cursor);
+  const work = display.workArea;
+
+  let targetX = work.x + work.width - popupW - 18;
+  let targetY = work.y + 12;
+
+  if (tray) {
+    const tb = tray.getBounds();
+    if (tb.width > 0 && tb.height > 0) {
+      targetX = Math.round(tb.x + tb.width / 2 - popupW / 2);
+      targetY = tb.y < work.y + work.height / 2 ? tb.y + tb.height + 6 : tb.y - popupH - 6;
+    }
+  }
+
+  const clampedX = Math.max(work.x + 8, Math.min(work.x + work.width - popupW - 8, targetX));
+  const clampedY = Math.max(work.y + 8, Math.min(work.y + work.height - popupH - 8, targetY));
+  win.setBounds({ x: clampedX, y: clampedY, width: popupW, height: popupH });
+}
+
+function openSizePopup(): void {
+  if (sizePopupWindow && !sizePopupWindow.isDestroyed()) {
+    if (sizePopupWindow.isVisible()) {
+      sizePopupWindow.hide();
+      return;
+    }
+    positionSizePopup(sizePopupWindow);
+    sendToSizePopup(IPC_CHANNELS.SETTINGS, settings);
+    sizePopupWindow.show();
+    sizePopupWindow.focus();
+    return;
+  }
+
+  const popup = new BrowserWindow({
+    width: 296,
+    height: 128,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    show: false,
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  popup.setAlwaysOnTop(true, 'pop-up-menu', 2);
+  popup.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  popup.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  popup.webContents.on('will-navigate', (e) => e.preventDefault());
+
+  popup.on('blur', () => {
+    if (!popup.isDestroyed()) {
+      settings = saveSettings(settings);
+      rebuildTrayMenu();
+      popup.hide();
+    }
+  });
+
+  popup.webContents.on('did-finish-load', () => {
+    sendToSizePopup(IPC_CHANNELS.SETTINGS, settings);
+  });
+
+  const popupHtmlPath = path.resolve(__dirname, '..', 'renderer-dist', 'size-popup.html');
+  void popup.loadFile(popupHtmlPath);
+
+  popup.once('ready-to-show', () => {
+    if (!popup.isDestroyed()) {
+      positionSizePopup(popup);
+      popup.show();
+      popup.focus();
+    }
+  });
+
+  sizePopupWindow = popup;
+}
+
 function rebuildTrayMenu(): void {
   if (!tray) {
     return;
@@ -405,12 +502,20 @@ function rebuildTrayMenu(): void {
     click: () => applySettingsPatch({ coat: option.id }),
   }));
 
-  const sizeMenu: MenuItemConstructorOptions[] = SIZE_OPTIONS.map((option) => ({
-    label: option.label,
-    type: 'radio',
-    checked: Math.abs(settings.scale - option.scale) < 0.05,
-    click: () => applySettingsPatch({ scale: option.scale }),
-  }));
+  const sizeMenu: MenuItemConstructorOptions[] = [
+    {
+      label: `Adjust Size Slider… (${settings.scale.toFixed(2)}×)`,
+      accelerator: 'CommandOrControl+Shift+S',
+      click: () => openSizePopup(),
+    },
+    { type: 'separator' },
+    ...SIZE_OPTIONS.map<MenuItemConstructorOptions>((option) => ({
+      label: option.label,
+      type: 'radio',
+      checked: Math.abs(settings.scale - option.scale) < 0.05,
+      click: () => applySettingsPatch({ scale: option.scale }),
+    })),
+  ];
 
   const volumeMenu: MenuItemConstructorOptions[] = VOLUME_OPTIONS.map((option) => ({
     label: option.label,
@@ -437,7 +542,7 @@ function rebuildTrayMenu(): void {
       submenu: coatMenu,
     },
     {
-      label: 'Size',
+      label: `Size (${settings.scale.toFixed(2)}×)`,
       submenu: sizeMenu,
     },
     { type: 'separator' },
@@ -509,6 +614,9 @@ function registerGlobalShortcuts(): void {
   globalShortcut.register('CommandOrControl+Shift+C', () => {
     cycleCoat();
   });
+  globalShortcut.register('CommandOrControl+Shift+S', () => {
+    openSizePopup();
+  });
 }
 
 function registerIpcHandlers(): void {
@@ -518,6 +626,24 @@ function registerIpcHandlers(): void {
       currentBounds = readWindowContentBounds(overlayWindow);
     }
     return currentBounds;
+  });
+  ipcMain.on(IPC_CHANNELS.SET_SCALE, (_event, payload: { scale?: number; commit?: boolean }) => {
+    if (!payload || typeof payload.scale !== 'number' || !Number.isFinite(payload.scale)) {
+      return;
+    }
+    const next = sanitizeSettings({ ...settings, scale: payload.scale });
+    settings = payload.commit ? saveSettings(next) : next;
+    sendToOverlay(IPC_CHANNELS.SETTINGS, settings);
+    if (payload.commit) {
+      rebuildTrayMenu();
+    }
+  });
+  ipcMain.on(IPC_CHANNELS.CLOSE_SIZE_POPUP, () => {
+    if (sizePopupWindow && !sizePopupWindow.isDestroyed()) {
+      settings = saveSettings(settings);
+      rebuildTrayMenu();
+      sizePopupWindow.hide();
+    }
   });
 }
 
@@ -576,6 +702,10 @@ if (!gotSingleInstanceLock) {
   });
 
   app.on('before-quit', () => {
+    if (sizePopupWindow && !sizePopupWindow.isDestroyed()) {
+      sizePopupWindow.destroy();
+    }
+    sizePopupWindow = null;
     if (overlayWindow && !overlayWindow.isDestroyed()) {
       overlayWindow.destroy();
     }

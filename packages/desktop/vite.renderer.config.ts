@@ -7,7 +7,10 @@ export default defineConfig({
     emptyOutDir: true,
     target: 'es2022',
     rollupOptions: {
-      input: 'renderer.html',
+      input: {
+        renderer: 'renderer.html',
+        sizePopup: 'size-popup.html',
+      },
     },
   },
 });
