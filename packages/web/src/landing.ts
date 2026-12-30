@@ -10,10 +10,12 @@ import {
   createCatAudio,
   createCatController,
   drawCat,
+  getAccessoryStyle,
   getCoatStyle,
   lerp,
   lerpPose,
   smoothstep,
+  type AccessoryId,
   type CatPoseData,
   type ClipName,
   type CoatId,
@@ -32,7 +34,9 @@ import {
   soundOnSvg,
   windowsSvg,
 } from './icons.js';
+import { createCompanionPicker, type CompanionPickerInstance } from './picker.js';
 import {
+  ORDERED_ACCESSORIES,
   ORDERED_COATS,
   SIZE_SCALE_MAX,
   SIZE_SCALE_MIN,
@@ -41,11 +45,14 @@ import {
   isEditableElement,
   isFinePointer,
   isInteractiveTarget,
+  loadSavedAccessory,
   loadSavedCoat,
   loadSavedSizeScale,
   loadSavedVolume,
   loadSoundEnabled,
   prefersReducedMotion,
+  resolveAccessoryForCoatChange,
+  saveAccessory,
   saveCoat,
   saveSizeScale,
   saveSoundEnabled,
@@ -154,13 +161,19 @@ function initLanding(): void {
   const baseScale = getEngineBaseScale();
   const reducedMotion = prefersReducedMotion();
   let activeCoat: CoatId = loadSavedCoat();
+  let activeAccessory: AccessoryId = loadSavedAccessory();
   let sizeScale = loadSavedSizeScale();
   let soundEnabled = loadSoundEnabled();
   let cursorPaused = false;
+  let pickerOpen = false;
 
   const audio = createCatAudio();
   audio.setVolume(loadSavedVolume());
   audio.setEnabled(soundEnabled);
+
+  const playActiveCry = (loudness: number): void => {
+    audio.playCry(getCoatStyle(activeCoat).soundKind, loudness);
+  };
 
   const unlockAudioOnce = (): void => {
     audio.unlock();
@@ -181,45 +194,56 @@ function initLanding(): void {
     }, 1700);
   };
 
-  // Coat dots switcher
-  const coatDotsEl = document.getElementById('coat-dots');
-  const coatButtons = new Map<CoatId, HTMLButtonElement>();
+  // Visual Companion & Wardrobe Picker
+  let picker: CompanionPickerInstance | null = null;
 
   const applyCoat = (coat: CoatId, announce = false): void => {
+    const prevCoat = activeCoat;
+    const nextAccessory = resolveAccessoryForCoatChange(coat, activeAccessory, prevCoat);
     activeCoat = coat;
     saveCoat(coat);
-    for (const [id, btn] of coatButtons) {
-      const isSelected = id === coat;
-      btn.classList.toggle('is-active', isSelected);
-      btn.setAttribute('aria-checked', String(isSelected));
+    if (nextAccessory !== activeAccessory) {
+      activeAccessory = nextAccessory;
+      saveAccessory(activeAccessory);
     }
+    picker?.setState(activeCoat, activeAccessory);
     if (announce) {
-      showToast(`Coat: ${getCoatStyle(coat).label}`);
+      const style = getCoatStyle(coat);
+      const hatSuffix =
+        activeAccessory !== 'none' ? ` · ${getAccessoryStyle(activeAccessory).label}` : '';
+      showToast(`${style.label}${hatSuffix}`);
     }
   };
 
-  if (coatDotsEl) {
-    for (const coatId of ORDERED_COATS) {
-      const style = getCoatStyle(coatId);
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'coat-dot';
-      btn.setAttribute('role', 'radio');
-      btn.setAttribute('aria-label', `${style.label} coat`);
-      btn.title = style.label;
-      if (style.pattern === 'tuxedo' || style.pattern === 'calico' || style.pattern === 'siamese') {
-        btn.style.background = `linear-gradient(135deg, ${style.swatch} 52%, ${style.accent} 52%)`;
-      } else {
-        btn.style.background = style.swatch;
-      }
-      btn.addEventListener('click', () => {
-        audio.unlock();
-        applyCoat(coatId, true);
-      });
-      coatDotsEl.appendChild(btn);
-      coatButtons.set(coatId, btn);
+  const applyAccessory = (accessory: AccessoryId, announce = false): void => {
+    activeAccessory = accessory;
+    saveAccessory(accessory);
+    picker?.setState(activeCoat, activeAccessory);
+    if (announce) {
+      const acc = getAccessoryStyle(accessory);
+      showToast(accessory === 'none' ? 'Hat removed' : `Hat: ${acc.label}`);
     }
-    applyCoat(activeCoat, false);
+  };
+
+  const pickerMount = document.getElementById('companion-picker-mount');
+  if (pickerMount) {
+    picker = createCompanionPicker({
+      mount: pickerMount,
+      initialCoat: activeCoat,
+      initialAccessory: activeAccessory,
+      onSelectCoat: (coat) => {
+        audio.unlock();
+        applyCoat(coat, true);
+      },
+      onSelectAccessory: (acc) => {
+        audio.unlock();
+        applyAccessory(acc, true);
+      },
+      onOpenChange: (isOpen) => {
+        pickerOpen = isOpen;
+        syncCursorState();
+      },
+    });
   }
 
   // Sound toggle button
@@ -237,7 +261,7 @@ function initLanding(): void {
     saveSoundEnabled(soundEnabled);
     syncSoundUi();
     showToast(soundEnabled ? 'Sound on' : 'Sound muted');
-    if (soundEnabled) audio.playMeow(0.45);
+    if (soundEnabled) playActiveCry(0.45);
   };
   soundBtn?.addEventListener('click', toggleSound);
   syncSoundUi();
@@ -277,6 +301,7 @@ function initLanding(): void {
   };
 
   const openModal = (os: DesktopOS): void => {
+    picker?.close();
     renderModalOs(os);
     modalOpen = true;
     modalEl?.classList.add('is-open');
@@ -367,7 +392,7 @@ function initLanding(): void {
     if (triggerMeow) {
       heroMeowElapsed = 0;
       audio.unlock();
-      audio.playMeow(0.75);
+      playActiveCry(0.75);
     }
   };
 
@@ -408,7 +433,7 @@ function initLanding(): void {
     reducedMotion,
   });
   controller.setBounds(window.innerWidth, window.innerHeight);
-  const unwireAudio = wireAudioToController(controller, audio);
+  const unwireAudio = wireAudioToController(controller, audio, () => activeCoat);
 
   // Size seekbar wiring (cursor cat + proportional hero response)
   const sizeSliderEl = document.getElementById('size-slider') as HTMLInputElement | null;
@@ -437,7 +462,7 @@ function initLanding(): void {
   let detachController: (() => void) | null = null;
 
   const syncControllerAttachment = (): void => {
-    const shouldAttach = finePointer && !cursorPaused && !modalOpen;
+    const shouldAttach = finePointer && !cursorPaused && !modalOpen && !pickerOpen;
     if (shouldAttach && !detachController) {
       detachController = controller.attach(window);
     } else if (!shouldAttach && detachController) {
@@ -449,7 +474,7 @@ function initLanding(): void {
   };
 
   const updateLiveClass = (): void => {
-    const active = finePointer && !cursorPaused && pointerInside && !modalOpen;
+    const active = finePointer && !cursorPaused && pointerInside && !modalOpen && !pickerOpen;
     document.documentElement.classList.toggle('live', active);
     cursorCanvas?.classList.toggle('is-hidden', !active);
     cursorDot?.classList.toggle('is-visible', active);
@@ -487,7 +512,7 @@ function initLanding(): void {
     controller.setBounds(window.innerWidth, window.innerHeight);
   });
 
-  // Keyboard shortcuts: M meow, C cycle coat, P pause cursor, S sound, Esc close modal
+  // Keyboard shortcuts: M cry, C cycle companion, H cycle hat, P pause cursor, S sound, Esc close modal
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && modalOpen) {
       closeModal();
@@ -505,6 +530,11 @@ function initLanding(): void {
       const idx = ORDERED_COATS.indexOf(activeCoat);
       const next = ORDERED_COATS[(idx + 1) % ORDERED_COATS.length];
       applyCoat(next, true);
+    } else if (key === 'h') {
+      audio.unlock();
+      const idx = ORDERED_ACCESSORIES.indexOf(activeAccessory);
+      const next = ORDERED_ACCESSORIES[(idx + 1) % ORDERED_ACCESSORIES.length];
+      applyAccessory(next, true);
     } else if (key === 'p') {
       cursorPaused = !cursorPaused;
       syncCursorState();
@@ -596,6 +626,7 @@ function initLanding(): void {
       y: cy - rect.height * 0.02,
       scale: heroScale,
       coat: activeCoat,
+      accessory: activeAccessory,
       shadow: true,
       outline: true,
       rim: true,
@@ -612,7 +643,7 @@ function initLanding(): void {
     if (!ctx) return;
 
     ctx.clearRect(0, 0, w, h);
-    if (cursorPaused || modalOpen || !finePointer || !pointerInside) return;
+    if (cursorPaused || modalOpen || pickerOpen || !finePointer || !pointerInside) return;
 
     const snap = controller.update(dt, now);
     drawCat(ctx, snap.pose, {
@@ -620,6 +651,7 @@ function initLanding(): void {
       y: snap.y,
       scale: snap.scale,
       coat: activeCoat,
+      accessory: activeAccessory,
       shadow: true,
       outline: true,
       rim: true,
@@ -642,6 +674,7 @@ function initLanding(): void {
 
   window.addEventListener('beforeunload', () => {
     window.cancelAnimationFrame(rafId);
+    picker?.destroy();
     detachController?.();
     detachController = null;
     unwireAudio();

@@ -190,13 +190,81 @@ export interface SolvedSkeleton {
   };
 }
 
-export type CoatId = 'black' | 'orange' | 'tuxedo' | 'calico' | 'siamese' | 'white';
+export type SpeciesId =
+  | 'cat'
+  | 'capybara'
+  | 'shiba'
+  | 'corgi'
+  | 'panda'
+  | 'bunny'
+  | 'duck'
+  | 'redPanda';
 
-export type CoatPattern = 'solid' | 'tabby' | 'tuxedo' | 'calico' | 'siamese';
+export type SoundKind =
+  | 'meow'
+  | 'ghost'
+  | 'bark'
+  | 'quack'
+  | 'squeak'
+  | 'grunt'
+  | 'boing';
+
+export type CoatId =
+  | 'black'
+  | 'orange'
+  | 'tuxedo'
+  | 'calico'
+  | 'siamese'
+  | 'white'
+  | 'greyTabby'
+  | 'british'
+  | 'ghost'
+  | 'capybara'
+  | 'shiba'
+  | 'corgi'
+  | 'panda'
+  | 'bunny'
+  | 'duck'
+  | 'redPanda';
+
+export type CoatPattern =
+  | 'solid'
+  | 'tabby'
+  | 'tuxedo'
+  | 'calico'
+  | 'siamese'
+  | 'ghost'
+  | 'capybara'
+  | 'shiba'
+  | 'corgi'
+  | 'panda'
+  | 'bunny'
+  | 'duck'
+  | 'redPanda';
+
+export type AccessoryId =
+  | 'none'
+  | 'tangerine'
+  | 'frogHat'
+  | 'ribbon'
+  | 'bread'
+  | 'crown'
+  | 'sprout';
+
+export interface AccessoryStyle {
+  id: AccessoryId;
+  label: string;
+  description: string;
+}
 
 export interface CoatStyle {
   id: CoatId;
   label: string;
+  species: SpeciesId;
+  category: 'cat' | 'friend';
+  tagline: string;
+  cryWord: string;
+  soundKind: SoundKind;
   swatch: string;
   accent: string;
   fur: string;
@@ -212,6 +280,12 @@ export interface CoatStyle {
   secondaryPatchColor?: string;
   bibColor?: string;
   pointColor?: string;
+  beakColor?: string;
+  innerEarColor?: string;
+  opacity?: number;
+  floatAmp?: number;
+  relaxedEyes?: boolean;
+  defaultAccessory?: AccessoryId;
   mouth: string;
   tongue: string;
 }
@@ -221,6 +295,7 @@ export interface RenderOptions {
   y?: number;
   scale?: number;
   coat?: CoatId;
+  accessory?: AccessoryId;
   shadow?: boolean;
   outline?: boolean;
   rim?: boolean;
@@ -325,7 +400,8 @@ export interface CatAudioEngine {
   isEnabled: () => boolean;
   setVolume: (volume: number) => void;
   getVolume: () => number;
-  playMeow: (loudness?: number) => void;
+  playMeow: (loudness?: number, soundKind?: SoundKind) => void;
+  playCry: (soundKind: SoundKind, loudness?: number) => void;
   playSwat: (both?: boolean) => void;
   playPurr: (durationSec?: number) => void;
   stopPurr: () => void;

@@ -1,4 +1,5 @@
 import type {
+  AccessoryId,
   CatPoseData,
   CoatStyle,
   RenderOptions,
@@ -34,6 +35,9 @@ import {
   PART_TORSO,
   buildCatSdf,
   drawGroundShadow,
+  getBunnyEarSpine,
+  getDuckWingTransforms,
+  getSpeciesTailChain,
   traceSmoothLoops,
   type CatSdfScene,
   type ProjectedEllipsoid,
@@ -231,7 +235,7 @@ function drawCoatPatterns(
       ctx.stroke();
     }
 
-    // Subtle cream muzzle & chest highlight
+    // Subtle muzzle & chest highlight (adapts cleanly for orange vs silver grey tabby)
     const chestFront = {
       x: skeleton.chest.x + bodyFwd.x * 9.5 - backNormal.x * 2,
       y: skeleton.chest.y + bodyFwd.y * 9.5 - backNormal.y * 2,
@@ -244,7 +248,9 @@ function drawCoatPatterns(
       8.5,
       7.5,
       0,
-      'rgba(255, 224, 178, 0.35)',
+      coat.id === 'greyTabby'
+        ? 'rgba(232, 236, 242, 0.36)'
+        : 'rgba(255, 224, 178, 0.35)',
       0.05,
       true
     );
@@ -615,6 +621,616 @@ function drawCoatPatterns(
     }
 
     ctx.restore();
+    return;
+  }
+
+  if (coat.pattern === 'ghost') {
+    // Soft spectral icy-blue lower sheen & wispy blush halo
+    ctx.save();
+    const bellyPt = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.45);
+    const pBelly = projectPoint(bellyPt);
+    const grad = ctx.createRadialGradient(pBelly.x, pBelly.y + 18, 4, pBelly.x, pBelly.y + 12, 46);
+    grad.addColorStop(0, 'rgba(176, 210, 245, 0.45)');
+    grad.addColorStop(0.55, 'rgba(191, 216, 242, 0.22)');
+    grad.addColorStop(1, 'rgba(191, 216, 242, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(pBelly.x, pBelly.y + 12, 46, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  if (coat.pattern === 'capybara') {
+    const dark = coat.pointColor ?? '#4B3524';
+    ctx.save();
+
+    // Cozy darker brown paws
+    ctx.fillStyle = dark;
+    for (let i = 0; i < legs.length; i++) {
+      const leg = legs[i];
+      const pPaw = projectPoint(leg.paw);
+      const pToe = projectPoint(leg.toe);
+      const pMid = { x: (pPaw.x + pToe.x) * 0.5, y: (pPaw.y + pToe.y) * 0.5 };
+      const ang = Math.atan2(pToe.y - pPaw.y, pToe.x - pPaw.x);
+      ctx.beginPath();
+      ctx.ellipse(pMid.x, pMid.y + 0.5, 6.0, 4.4, ang, 0, TAU);
+      ctx.fill();
+    }
+
+    // Small round side-mounted dark brown ears
+    for (const side of [-1, 1] as const) {
+      const earPos = headPoint(side * 19.5, 14.2, -5.2);
+      const pEar = projectPoint(earPos);
+      ctx.fillStyle = dark;
+      ctx.globalAlpha = 0.88;
+      ctx.beginPath();
+      ctx.arc(pEar.x, pEar.y, 6.2, 0, TAU);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Darker brown snout muzzle wrapping the protruding boxy capybara snout
+    const snoutFront = headPoint(0, -3.5, 22.5);
+    drawProjected3DPatch(
+      ctx,
+      snoutFront,
+      skeleton.headAxes.z,
+      15.8,
+      13.2,
+      0,
+      dark,
+      -0.45,
+      true
+    );
+
+    ctx.restore();
+    return;
+  }
+
+  if (coat.pattern === 'shiba') {
+    const cream = coat.bibColor ?? '#FAF4E6';
+    ctx.save();
+
+    // Cream chest bib & lower belly
+    const bibCenter: Vec3 = {
+      x: skeleton.chest.x + bodyFwd.x * 8.6 - backNormal.x * 4.2,
+      y: skeleton.chest.y + bodyFwd.y * 8.6 - backNormal.y * 4.2,
+      z: skeleton.chest.z + bodyFwd.z * 8.6 - backNormal.z * 4.2,
+    };
+    const bibNormal = norm3({
+      x: bodyFwd.x * 0.85 - backNormal.x * 0.52,
+      y: bodyFwd.y * 0.85 - backNormal.y * 0.52,
+      z: bodyFwd.z * 0.85 - backNormal.z * 0.52,
+    });
+    drawProjected3DPatch(ctx, bibCenter, bibNormal, 11.8, 12.2, 0, cream, -0.18, false);
+
+    const bellyPt = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.48);
+    const bellyCenter: Vec3 = {
+      x: bellyPt.x - backNormal.x * 11.0,
+      y: bellyPt.y - backNormal.y * 11.0,
+      z: bellyPt.z - backNormal.z * 11.0,
+    };
+    drawProjected3DPatch(
+      ctx,
+      bellyCenter,
+      { x: -backNormal.x, y: -backNormal.y, z: -backNormal.z },
+      11.5,
+      7.8,
+      0,
+      cream,
+      -0.35,
+      false
+    );
+
+    // Cream socks on all 4 paws
+    ctx.fillStyle = cream;
+    for (let i = 0; i < legs.length; i++) {
+      const leg = legs[i];
+      const pPaw = projectPoint(leg.paw);
+      const pToe = projectPoint(leg.toe);
+      const pMid = { x: (pPaw.x + pToe.x) * 0.5, y: (pPaw.y + pToe.y) * 0.5 };
+      const ang = Math.atan2(pToe.y - pPaw.y, pToe.x - pPaw.x);
+      ctx.beginPath();
+      ctx.ellipse(pMid.x, pMid.y + 0.4, 5.8, 4.2, ang, 0, TAU);
+      ctx.fill();
+    }
+
+    // Cream underside of curled shiba donut tail
+    const shibaTail = getSpeciesTailChain(skeleton, 'shiba', false);
+    if (shibaTail.points.length >= 4) {
+      ctx.strokeStyle = cream;
+      ctx.lineCap = 'round';
+      ctx.globalAlpha = 0.85;
+      ctx.lineWidth = 4.6;
+      ctx.beginPath();
+      for (let i = 2; i < shibaTail.points.length - 1; i++) {
+        const pt = projectPoint(shibaTail.points[i]);
+        if (i === 2) ctx.moveTo(pt.x, pt.y + 1.8);
+        else ctx.lineTo(pt.x, pt.y + 1.8);
+      }
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    // Cream shiba cheeks, chin & muzzle (urajiro markings)
+    const muzzle = computeSkullDecalFrame(skeleton, 0, -0.34);
+    const mAlpha = smoothstep(-0.08, 0.28, muzzle.facing);
+    if (mAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = mAlpha;
+      ctx.transform(muzzle.ux, muzzle.uy, muzzle.vx, muzzle.vy, muzzle.px, muzzle.py);
+      ctx.fillStyle = cream;
+      ctx.beginPath();
+      ctx.ellipse(0, 1.8, 17.5, 9.6, 0, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    for (const side of [-1, 1] as const) {
+      const cheekPos = headPoint(side * 15.2, -7.2, 6.2);
+      const cheekNormal = norm3({
+        x: skeleton.headAxes.x.x * (side * 0.72) + skeleton.headAxes.z.x * 0.68,
+        y: skeleton.headAxes.x.y * (side * 0.72) + skeleton.headAxes.z.y * 0.68,
+        z: skeleton.headAxes.x.z * (side * 0.72) + skeleton.headAxes.z.z * 0.68,
+      });
+      drawProjected3DPatch(ctx, cheekPos, cheekNormal, 11.4, 8.2, side * 0.15, cream, -0.22);
+    }
+
+    // Iconic two cute cream eyebrow dots (maro) above eyes
+    for (const side of [-1, 1] as const) {
+      const brow = computeSkullDecalFrame(skeleton, side * 0.42, 0.46);
+      const bAlpha = smoothstep(0.08, 0.36, brow.facing);
+      if (bAlpha <= 0.01) continue;
+      ctx.save();
+      ctx.globalAlpha = bAlpha;
+      ctx.transform(brow.ux, brow.uy, brow.vx, brow.vy, brow.px, brow.py);
+      ctx.fillStyle = cream;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 3.1, 2.2, side * -0.18, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  if (coat.pattern === 'corgi') {
+    const white = coat.bibColor ?? '#FAF7F0';
+    ctx.save();
+
+    // Cute subtle warm-peach heart rump tint on plump loaf butt
+    const rumpBack: Vec3 = {
+      x: skeleton.pelvis.x - bodyFwd.x * 13.5 + backNormal.x * 2.5,
+      y: skeleton.pelvis.y - bodyFwd.y * 13.5 + backNormal.y * 2.5,
+      z: skeleton.pelvis.z - bodyFwd.z * 13.5 + backNormal.z * 2.5,
+    };
+    drawProjected3DPatch(
+      ctx,
+      rumpBack,
+      { x: -bodyFwd.x, y: -bodyFwd.y, z: -bodyFwd.z },
+      11.5,
+      9.8,
+      0,
+      'rgba(255, 224, 198, 0.58)',
+      -0.05,
+      true
+    );
+
+    // Wide white corgi neck collar / chest ruff & belly strip
+    const collarCenter: Vec3 = {
+      x: skeleton.chest.x + bodyFwd.x * 7.8 - backNormal.x * 3.0,
+      y: skeleton.chest.y + bodyFwd.y * 7.8 - backNormal.y * 3.0,
+      z: skeleton.chest.z + bodyFwd.z * 7.8 - backNormal.z * 3.0,
+    };
+    drawProjected3DPatch(ctx, collarCenter, bodyFwd, 15.2, 12.6, 0, white, -0.35, false);
+
+    const neckBack: Vec3 = {
+      x: skeleton.neck.x + backNormal.x * 6.5,
+      y: skeleton.neck.y + backNormal.y * 6.5,
+      z: skeleton.neck.z + backNormal.z * 6.5,
+    };
+    drawProjected3DPatch(ctx, neckBack, backNormal, 13.0, 5.4, 0, white, -0.15, false);
+
+    const bellyPt = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.48);
+    const bellyCenter: Vec3 = {
+      x: bellyPt.x - backNormal.x * 10.5,
+      y: bellyPt.y - backNormal.y * 10.5,
+      z: bellyPt.z - backNormal.z * 10.5,
+    };
+    drawProjected3DPatch(
+      ctx,
+      bellyCenter,
+      { x: -backNormal.x, y: -backNormal.y, z: -backNormal.z },
+      12.0,
+      8.0,
+      0,
+      white,
+      -0.35,
+      false
+    );
+
+    // 4 Crisp white corgi socks
+    ctx.fillStyle = white;
+    for (let i = 0; i < legs.length; i++) {
+      const leg = legs[i];
+      const pKnee = projectPoint(leg.knee);
+      const pPaw = projectPoint(leg.paw);
+      const pToe = projectPoint(leg.toe);
+      ctx.strokeStyle = white;
+      ctx.lineWidth = 10.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(lerp(pKnee.x, pPaw.x, 0.4), lerp(pKnee.y, pPaw.y, 0.4));
+      ctx.lineTo(pPaw.x, pPaw.y);
+      ctx.lineTo(pToe.x, pToe.y);
+      ctx.stroke();
+    }
+
+    // White lower muzzle + iconic vertical forehead blaze between eyes
+    const muzzle = computeSkullDecalFrame(skeleton, 0, -0.32);
+    const mAlpha = smoothstep(-0.05, 0.3, muzzle.facing);
+    if (mAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = mAlpha;
+      ctx.transform(muzzle.ux, muzzle.uy, muzzle.vx, muzzle.vy, muzzle.px, muzzle.py);
+      ctx.fillStyle = white;
+      ctx.beginPath();
+      ctx.ellipse(0, 1.5, 14.5, 8.2, 0, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    const blaze = computeSkullDecalFrame(skeleton, 0, 0.14);
+    const bAlpha = smoothstep(0.05, 0.34, blaze.facing);
+    if (bAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = bAlpha;
+      ctx.transform(blaze.ux, blaze.uy, blaze.vx, blaze.vy, blaze.px, blaze.py);
+      ctx.fillStyle = white;
+      ctx.beginPath();
+      ctx.moveTo(0, -14.0);
+      ctx.quadraticCurveTo(4.2, -5.0, 5.2, 7.5);
+      ctx.lineTo(-5.2, 7.5);
+      ctx.quadraticCurveTo(-4.2, -5.0, 0, -14.0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  if (coat.pattern === 'panda') {
+    const black = coat.patchColor ?? '#1A1A1E';
+    ctx.save();
+
+    // Iconic black shoulder/arm saddle band wrapping across chest & shoulders
+    const shoulderPt = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.84);
+    const pShoulder = projectPoint(shoulderPt);
+    const pChest = projectPoint(skeleton.chest);
+    const pMidSaddle = {
+      x: (pShoulder.x + pChest.x) * 0.5,
+      y: (pShoulder.y + pChest.y) * 0.5,
+    };
+    const bodyRight2D = projectDir2D(bodyRight);
+    const saddleAng = Math.atan2(bodyRight2D.y, bodyRight2D.x);
+    ctx.fillStyle = black;
+    ctx.beginPath();
+    ctx.ellipse(pMidSaddle.x, pMidSaddle.y + 2, 23.0, 10.5, saddleAng, 0, TAU);
+    ctx.fill();
+
+    // Black front & hind legs
+    ctx.strokeStyle = black;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < legs.length; i++) {
+      const leg = legs[i];
+      const pHip = projectPoint(leg.hip);
+      const pKnee = projectPoint(leg.knee);
+      const pPaw = projectPoint(leg.paw);
+      const pToe = projectPoint(leg.toe);
+      ctx.lineWidth = leg.front ? 14.5 : 15.8;
+      ctx.beginPath();
+      ctx.moveTo(pHip.x, pHip.y);
+      ctx.lineTo(pKnee.x, pKnee.y);
+      ctx.lineTo(pPaw.x, pPaw.y);
+      ctx.lineTo(pToe.x, pToe.y);
+      ctx.stroke();
+    }
+
+    // Black stubby pom tail
+    const pTail = projectPoint(skeleton.tail[0]);
+    ctx.fillStyle = black;
+    ctx.beginPath();
+    ctx.arc(pTail.x, pTail.y, 7.6, 0, TAU);
+    ctx.fill();
+
+    // Black round bear ears
+    for (const side of [-1, 1] as const) {
+      const earPos = headPoint(side * 19.2, 22.0, -3.5);
+      const pEar = projectPoint(earPos);
+      ctx.fillStyle = black;
+      ctx.beginPath();
+      ctx.arc(pEar.x, pEar.y, 11.2, 0, TAU);
+      ctx.fill();
+    }
+
+    // Classic tilted black panda eye patches behind the blank derpy eyes
+    for (const side of [-1, 1] as const) {
+      const eyePatch = computeSkullDecalFrame(skeleton, side * 0.5, 0.04);
+      const epAlpha = smoothstep(0.02, 0.34, eyePatch.facing);
+      if (epAlpha <= 0.01) continue;
+      ctx.save();
+      ctx.globalAlpha = epAlpha;
+      ctx.transform(
+        eyePatch.ux,
+        eyePatch.uy,
+        eyePatch.vx,
+        eyePatch.vy,
+        eyePatch.px,
+        eyePatch.py
+      );
+      ctx.fillStyle = black;
+      ctx.beginPath();
+      ctx.ellipse(side * 0.8, 0.8, 9.8, 8.2, side * 0.34, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  if (coat.pattern === 'bunny') {
+    const pink = coat.innerEarColor ?? '#F7B4C4';
+    ctx.save();
+
+    // Soft pink inner-ear ovals projected cleanly onto the tall bunny ears
+    const headFacing = dot3(skeleton.headAxes.z, VIEW_DIR);
+    const earAlpha = smoothstep(-0.08, 0.32, headFacing);
+    if (earAlpha > 0.01) {
+      ctx.fillStyle = pink;
+      ctx.globalAlpha = 0.88 * earAlpha;
+      for (const [ear, side] of [
+        [skeleton.earL, -1] as const,
+        [skeleton.earR, 1] as const,
+      ]) {
+        const spine = getBunnyEarSpine(ear, side, skeleton);
+        const pStart = projectPoint(spine[1]);
+        const pEnd = projectPoint(spine[4]);
+        const cx = (pStart.x + pEnd.x) * 0.5;
+        const cy = (pStart.y + pEnd.y) * 0.5;
+        const ang = Math.atan2(pEnd.y - pStart.y, pEnd.x - pStart.x);
+        const len = Math.max(8, Math.hypot(pEnd.x - pStart.x, pEnd.y - pStart.y) * 0.62);
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, len, 3.6, ang, 0, TAU);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // Soft fluffy permanent bunny blush cheeks
+    for (const side of [-1, 1] as const) {
+      const cheek = computeSkullDecalFrame(skeleton, side * 0.78, -0.18);
+      const cAlpha = smoothstep(0.05, 0.36, cheek.facing);
+      if (cAlpha <= 0.01) continue;
+      ctx.save();
+      ctx.globalAlpha = 0.42 * cAlpha;
+      ctx.transform(cheek.ux, cheek.uy, cheek.vx, cheek.vy, cheek.px, cheek.py);
+      ctx.fillStyle = pink;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 6.2, 4.2, 0, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  if (coat.pattern === 'duck') {
+    const orange = coat.beakColor ?? '#F59B23';
+    ctx.save();
+
+    // Subtle soft warm wing contour shading on the two chubby tucked side wings
+    const wings = getDuckWingTransforms(skeleton);
+    for (let i = 0; i < wings.length; i++) {
+      const w = wings[i];
+      const wingNormal = {
+        x: w.right.x * w.side,
+        y: w.right.y * w.side,
+        z: w.right.z * w.side,
+      };
+      const facing = dot3(wingNormal, VIEW_DIR);
+      const wAlpha = smoothstep(-0.1, 0.32, facing);
+      if (wAlpha <= 0.01) continue;
+
+      const pWing = projectPoint(w.center);
+      const fwd2d = projectDir2D(w.fwd);
+      const ang = Math.atan2(fwd2d.y, fwd2d.x);
+      ctx.save();
+      ctx.globalAlpha = 0.55 * wAlpha;
+      ctx.translate(pWing.x, pWing.y);
+      ctx.rotate(ang);
+      ctx.strokeStyle = coat.rim;
+      ctx.lineWidth = 2.0;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, 0, 10.5, 0.25, Math.PI - 0.15);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Plump orange 3D webbed feet tint
+    ctx.fillStyle = orange;
+    for (let i = 0; i < legs.length; i++) {
+      const leg = legs[i];
+      const pPaw = projectPoint(leg.paw);
+      const pToe = projectPoint(leg.toe);
+      const pMid = { x: (pPaw.x + pToe.x) * 0.5, y: (pPaw.y + pToe.y) * 0.5 };
+      const ang = Math.atan2(pToe.y - pPaw.y, pToe.x - pPaw.x);
+      ctx.beginPath();
+      ctx.ellipse(pMid.x, pMid.y + 0.5, 7.2, 4.6, ang, 0, TAU);
+      ctx.fill();
+    }
+
+    // Orange base fill over the 3D protruding beak ellipsoid (so side profiles are bright orange too!)
+    const beakBase = headPoint(0, -4.5, 24.5);
+    const pBeak = projectPoint(beakBase);
+    ctx.fillStyle = orange;
+    ctx.beginPath();
+    ctx.ellipse(pBeak.x, pBeak.y, 12.6, 6.2, 0, 0, TAU);
+    ctx.fill();
+
+    ctx.restore();
+    return;
+  }
+
+  if (coat.pattern === 'redPanda') {
+    const dark = coat.pointColor ?? '#3A1E15';
+    const white = coat.bibColor ?? '#FAF2E4';
+    ctx.save();
+
+    // Dark chocolate belly & legs
+    const bellyPt = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.48);
+    const bellyCenter: Vec3 = {
+      x: bellyPt.x - backNormal.x * 10.2,
+      y: bellyPt.y - backNormal.y * 10.2,
+      z: bellyPt.z - backNormal.z * 10.2,
+    };
+    drawProjected3DPatch(
+      ctx,
+      bellyCenter,
+      { x: -backNormal.x, y: -backNormal.y, z: -backNormal.z },
+      13.5,
+      9.2,
+      0,
+      dark,
+      -0.45,
+      false
+    );
+
+    ctx.strokeStyle = dark;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < legs.length; i++) {
+      const leg = legs[i];
+      const pHip = projectPoint(leg.hip);
+      const pKnee = projectPoint(leg.knee);
+      const pPaw = projectPoint(leg.paw);
+      const pToe = projectPoint(leg.toe);
+      ctx.lineWidth = leg.front ? 12.6 : 13.8;
+      ctx.beginPath();
+      ctx.moveTo(pHip.x, pHip.y);
+      ctx.lineTo(pKnee.x, pKnee.y);
+      ctx.lineTo(pPaw.x, pPaw.y);
+      ctx.lineTo(pToe.x, pToe.y);
+      ctx.stroke();
+    }
+
+    // Bold alternating dark-brown rings along the huge fluffy striped tail
+    const rpTail = getSpeciesTailChain(skeleton, 'redPanda', false);
+    ctx.strokeStyle = dark;
+    ctx.lineCap = 'round';
+    for (let i = 2; i < rpTail.points.length - 1; i += 2) {
+      const pPrev = projectPoint(rpTail.points[i - 1]);
+      const pCur = projectPoint(rpTail.points[i]);
+      const pNext = projectPoint(rpTail.points[i + 1]);
+      const tx = pNext.x - pPrev.x;
+      const ty = pNext.y - pPrev.y;
+      const tl = Math.hypot(tx, ty);
+      if (tl < 0.4) continue;
+      const nx = -ty / tl;
+      const ny = tx / tl;
+      const r = rpTail.radii[i] * 1.08;
+      ctx.lineWidth = Math.max(4.4, r * 0.52);
+      ctx.beginPath();
+      ctx.moveTo(pCur.x - nx * r, pCur.y - ny * r);
+      ctx.lineTo(pCur.x + nx * r, pCur.y + ny * r);
+      ctx.stroke();
+    }
+    if (rpTail.points.length >= 2) {
+      const pTip = projectPoint(rpTail.points[rpTail.points.length - 1]);
+      ctx.fillStyle = dark;
+      ctx.beginPath();
+      ctx.arc(pTip.x, pTip.y, rpTail.radii[rpTail.radii.length - 1] * 1.08, 0, TAU);
+      ctx.fill();
+    }
+
+    // White ear rims
+    for (const ear of [skeleton.earL, skeleton.earR]) {
+      const pBase = projectPoint(ear.base);
+      const pTip = projectPoint(ear.tip);
+      ctx.strokeStyle = white;
+      ctx.lineWidth = 4.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(lerp(pBase.x, pTip.x, 0.25), lerp(pBase.y, pTip.y, 0.25));
+      ctx.lineTo(pTip.x, pTip.y);
+      ctx.stroke();
+    }
+
+    // White cheeks, white muzzle & cute white eyebrow spots
+    const muzzle = computeSkullDecalFrame(skeleton, 0, -0.32);
+    const mAlpha = smoothstep(-0.05, 0.3, muzzle.facing);
+    if (mAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = mAlpha;
+      ctx.transform(muzzle.ux, muzzle.uy, muzzle.vx, muzzle.vy, muzzle.px, muzzle.py);
+      ctx.fillStyle = white;
+      ctx.beginPath();
+      ctx.ellipse(0, 1.2, 11.2, 7.2, 0, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    for (const side of [-1, 1] as const) {
+      const cheek = computeSkullDecalFrame(skeleton, side * 0.86, -0.18);
+      const cAlpha = smoothstep(0.02, 0.32, cheek.facing);
+      if (cAlpha > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = cAlpha;
+        ctx.transform(cheek.ux, cheek.uy, cheek.vx, cheek.vy, cheek.px, cheek.py);
+        ctx.fillStyle = white;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 7.4, 5.8, side * 0.12, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Cute white eyebrow spot
+      const brow = computeSkullDecalFrame(skeleton, side * 0.44, 0.44);
+      const bAlpha = smoothstep(0.06, 0.35, brow.facing);
+      if (bAlpha > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = bAlpha;
+        ctx.transform(brow.ux, brow.uy, brow.vx, brow.vy, brow.px, brow.py);
+        ctx.fillStyle = white;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 3.4, 2.3, side * -0.15, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Subtle dark russet-chocolate tear stripe beneath eye
+      const tear = computeSkullDecalFrame(skeleton, side * 0.46, -0.22);
+      const tAlpha = smoothstep(0.08, 0.36, tear.facing);
+      if (tAlpha > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = 0.78 * tAlpha;
+        ctx.transform(tear.ux, tear.uy, tear.vx, tear.vy, tear.px, tear.py);
+        ctx.fillStyle = dark;
+        ctx.beginPath();
+        ctx.ellipse(0, 0.4, 2.4, 4.2, side * 0.12, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    ctx.restore();
   }
 }
 
@@ -739,6 +1355,59 @@ function drawSingleEye(
   const maxG = r * 0.38;
   const gx = gLen > maxG ? (rawGx / gLen) * maxG : rawGx;
   const gy = gLen > maxG ? (rawGy / gLen) * maxG : rawGy;
+
+  // Capybara iconic half-lidded deadpan chill eyes (unbothered zen energy, zero catchlights)
+  if (coat.relaxedEyes) {
+    const capR = r * 0.86;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, capR, 0, TAU);
+    ctx.fillStyle = eyeColor;
+    ctx.fill();
+    ctx.clip();
+
+    // Subtle dark blank pupil peeking under half-closed lid
+    ctx.fillStyle = coat.pupil ?? '#18110D';
+    ctx.beginPath();
+    ctx.arc(gx * 0.45, Math.max(0.4, gy * 0.35 + capR * 0.12), capR * 0.56, 0, TAU);
+    ctx.fill();
+
+    // Flat horizontal drooping upper eyelid covering top ~50% of the eye
+    ctx.fillStyle = coat.fur;
+    ctx.fillRect(-capR * 1.2, -capR * 1.2, capR * 2.4, capR * 1.22);
+    ctx.restore();
+
+    // Crisp flat horizontal deadpan eyelid bar straight across
+    ctx.strokeStyle = coat.lid;
+    ctx.lineWidth = strokeW * 1.32;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-capR * 1.05, 0.1);
+    ctx.lineTo(capR * 1.05, 0.1);
+    ctx.stroke();
+
+    // Subtle lower rim curve
+    ctx.lineWidth = strokeW * 0.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, capR, 0.08, Math.PI - 0.08);
+    ctx.stroke();
+
+    ctx.restore();
+    return;
+  }
+
+  // Solid blank void/button eyes (Ghost Cat, Chonky Bunny, Derpy Duck — zero catchlights!)
+  const isButtonEye =
+    coat.id === 'ghost' || coat.id === 'bunny' || coat.id === 'duck';
+  if (isButtonEye) {
+    const br = r * lerp(0.76, 0.84, crossDerp);
+    ctx.fillStyle = eyeColor;
+    ctx.beginPath();
+    ctx.ellipse(gx * 0.38, gy * 0.38, br, br * 1.03, 0, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
 
   if (coat.pupil === null) {
     // Ink-black cat: bold flat amber ring + completely matte blank dark pupil (no catchlights = peak derp)
@@ -873,7 +1542,20 @@ function drawFaceDecals(
     }
   }
 
-  // 1. Eyes (left & right on skull surface with derp shift)
+  // 1. Eyes (left & right on skull surface with derp shift & species eye placement)
+  const baseEyeAz =
+    coat.species === 'capybara'
+      ? 0.56
+      : coat.species === 'duck'
+        ? 0.52
+        : CAT_DIMENSIONS.eyeAz;
+  const baseEyeEl =
+    coat.species === 'capybara'
+      ? 0.16
+      : coat.species === 'duck'
+        ? 0.14
+        : CAT_DIMENSIONS.eyeEl;
+
   const eyeConfigs: Array<{
     side: -1 | 1;
     az: number;
@@ -882,14 +1564,14 @@ function drawFaceDecals(
   }> = [
     {
       side: -1,
-      az: -CAT_DIMENSIONS.eyeAz + lookAz + crossDerp * 0.048 - wallDerp * 0.062,
-      el: CAT_DIMENSIONS.eyeEl + lookEl - wallDerp * 0.045,
+      az: -baseEyeAz + lookAz + crossDerp * 0.048 - wallDerp * 0.062,
+      el: baseEyeEl + lookEl - wallDerp * 0.045,
       color: coat.eye,
     },
     {
       side: 1,
-      az: CAT_DIMENSIONS.eyeAz + lookAz - crossDerp * 0.048 + wallDerp * 0.062,
-      el: CAT_DIMENSIONS.eyeEl + lookEl + wallDerp * 0.045,
+      az: baseEyeAz + lookAz - crossDerp * 0.048 + wallDerp * 0.062,
+      el: baseEyeEl + lookEl + wallDerp * 0.045,
       color: coat.eyeSecondary ?? coat.eye,
     },
   ];
@@ -915,203 +1597,304 @@ function drawFaceDecals(
     ctx.restore();
   }
 
-  // 2. Cute Button Nose, Goofy Blep Tongue & Crisp Mini :3 Muzzle
+  // 2. Species Muzzle / 3D Duck Beak / Button Nose / Goofy Blep Tongue
   const mouthOpen = clamp(pose.mouth.open, 0, 1.25);
   const blep = clamp(pose.mouth.blep, 0, 1);
-  const muzzleFrame = computeSkullDecalFrame(skeleton, lookAz * 0.35, -0.17);
-  const muzzleAlpha = smoothstep(0.14, 0.42, muzzleFrame.facing);
-  if (muzzleAlpha > 0.01) {
-    const occluderDepth = scene.sampleDepthAt(
-      muzzleFrame.px,
-      muzzleFrame.py,
-      PART_HEAD | PART_EAR
-    );
-    if (occluderDepth <= muzzleFrame.depth + 2.8) {
-      ctx.save();
-      ctx.globalAlpha = muzzleAlpha;
-      ctx.transform(
-        muzzleFrame.ux,
-        muzzleFrame.uy,
-        muzzleFrame.vx,
-        muzzleFrame.vy,
-        muzzleFrame.px,
-        muzzleFrame.py
+
+  if (coat.species === 'duck') {
+    // 3D projected chubby orange duck beak (upper + lower rounded bill that opens on mouth.open!)
+    const beakCenter3D = skeleton.internal.headPoint(0, -4.5, 25.0);
+    const pBeak = projectPoint(beakCenter3D);
+    const beakFacing = dot3(skeleton.headAxes.z, VIEW_DIR);
+    const beakAlpha = smoothstep(-0.35, 0.08, beakFacing);
+    if (beakAlpha > 0.01) {
+      const occluderDepth = scene.sampleDepthAt(
+        pBeak.x,
+        pBeak.y,
+        PART_HEAD | PART_EAR
       );
+      if (occluderDepth <= pBeak.depth + 3.2) {
+        const up2d = projectDir2D(skeleton.headAxes.y);
+        const beakTilt = Math.atan2(up2d.x, -up2d.y);
+        const orange = coat.beakColor ?? '#F59B23';
+        const openGap = mouthOpen > 0.06 ? smoothstep(0.06, 0.25, mouthOpen) * mouthOpen * 4.8 : 0;
 
-      // 2a. Goofy blep tongue poking right out beneath the :3 mouth
-      if (blep > 0.04 && mouthOpen < 0.35) {
-        const blepFade = blep * (1 - smoothstep(0.16, 0.35, mouthOpen));
-        if (blepFade > 0.02) {
-          const wobble = Math.sin(pose.fx.phase * 7.5) * 0.14 * blep;
-          const tw = lerp(2.0, 3.35, blep);
-          const th = lerp(1.6, 5.4, blep);
+        ctx.save();
+        ctx.globalAlpha *= beakAlpha;
+        ctx.translate(pBeak.x, pBeak.y);
+        ctx.rotate(beakTilt);
 
-          ctx.save();
-          ctx.globalAlpha *= smoothstep(0.04, 0.2, blepFade);
-          ctx.translate(0, 1.65);
-          ctx.rotate(wobble);
-
+        // Open mouth interior when quacking!
+        if (openGap > 0.35) {
+          ctx.fillStyle = coat.mouth;
           ctx.beginPath();
-          ctx.moveTo(-tw * 0.82, 0);
-          ctx.bezierCurveTo(-tw * 1.08, th * 0.56, -tw * 0.84, th, 0, th);
-          ctx.bezierCurveTo(tw * 0.84, th, tw * 1.08, th * 0.56, tw * 0.82, 0);
+          ctx.ellipse(0, 1.4 + openGap * 0.35, 8.8, 2.2 + openGap * 0.85, 0, 0, TAU);
+          ctx.fill();
+
+          ctx.fillStyle = coat.tongue;
+          ctx.beginPath();
+          ctx.ellipse(0, 2.2 + openGap * 0.55, 5.4, 1.8 + openGap * 0.42, 0, 0, TAU);
+          ctx.fill();
+        }
+
+        // Lower rounded duck bill
+        ctx.fillStyle = '#E08212';
+        ctx.strokeStyle = '#9E5408';
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.ellipse(0, 2.1 + openGap * 0.72, 9.6, 3.6, 0, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+
+        // Upper plump rounded duck bill
+        ctx.fillStyle = orange;
+        ctx.strokeStyle = '#9E5408';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.ellipse(0, -0.6 - openGap * 0.26, 11.4, 4.6, 0, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+
+        // Cute tiny bill nostrils on upper beak (when facing camera)
+        if (beakFacing > 0.15) {
+          ctx.fillStyle = '#8F4C08';
+          ctx.beginPath();
+          ctx.ellipse(-2.8, -1.6 - openGap * 0.26, 1.0, 0.65, -0.2, 0, TAU);
+          ctx.ellipse(2.8, -1.6 - openGap * 0.26, 1.0, 0.65, 0.2, 0, TAU);
+          ctx.fill();
+        }
+
+        ctx.restore();
+      }
+    }
+  } else {
+    const muzzleFrame = computeSkullDecalFrame(skeleton, lookAz * 0.35, -0.17);
+    // For capybara, project muzzle forward onto the tip of its big boxy snout
+    if (coat.species === 'capybara') {
+      const capSnout = projectPoint(skeleton.internal.headPoint(0, -4.2, 31.8));
+      muzzleFrame.px = capSnout.x;
+      muzzleFrame.py = capSnout.y;
+      muzzleFrame.depth = capSnout.depth;
+    }
+    const muzzleAlpha = smoothstep(0.14, 0.42, muzzleFrame.facing);
+    if (muzzleAlpha > 0.01) {
+      const occluderDepth = scene.sampleDepthAt(
+        muzzleFrame.px,
+        muzzleFrame.py,
+        PART_HEAD | PART_EAR
+      );
+      if (occluderDepth <= muzzleFrame.depth + 2.8) {
+        ctx.save();
+        ctx.globalAlpha = muzzleAlpha;
+        ctx.transform(
+          muzzleFrame.ux,
+          muzzleFrame.uy,
+          muzzleFrame.vx,
+          muzzleFrame.vy,
+          muzzleFrame.px,
+          muzzleFrame.py
+        );
+
+        // 2a. Goofy blep tongue poking right out beneath the :3 mouth
+        if (blep > 0.04 && mouthOpen < 0.35) {
+          const blepFade = blep * (1 - smoothstep(0.16, 0.35, mouthOpen));
+          if (blepFade > 0.02) {
+            const wobble = Math.sin(pose.fx.phase * 7.5) * 0.14 * blep;
+            const tw = lerp(2.0, 3.35, blep);
+            const th = lerp(1.6, 5.4, blep);
+
+            ctx.save();
+            ctx.globalAlpha *= smoothstep(0.04, 0.2, blepFade);
+            ctx.translate(0, 1.65);
+            ctx.rotate(wobble);
+
+            ctx.beginPath();
+            ctx.moveTo(-tw * 0.82, 0);
+            ctx.bezierCurveTo(-tw * 1.08, th * 0.56, -tw * 0.84, th, 0, th);
+            ctx.bezierCurveTo(tw * 0.84, th, tw * 1.08, th * 0.56, tw * 0.82, 0);
+            ctx.closePath();
+
+            ctx.fillStyle = '#F6879A';
+            ctx.fill();
+            ctx.strokeStyle = '#B8455C';
+            ctx.lineWidth = 1.05;
+            ctx.lineJoin = 'round';
+            ctx.stroke();
+
+            // Cute tiny center crease line on the blep tongue
+            ctx.strokeStyle = '#C7516A';
+            ctx.lineWidth = 0.82;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(0, 0.45);
+            ctx.lineTo(0, th * 0.64);
+            ctx.stroke();
+
+            ctx.restore();
+          }
+        }
+
+        // 2b. Crisp mini :3 (ω) smile curve when mouth is closed
+        if (mouthOpen <= 0.06) {
+          const smileStroke =
+            coat.id === 'black'
+              ? 'rgba(235, 196, 134, 0.82)'
+              : coat.id === 'siamese'
+                ? 'rgba(224, 195, 178, 0.78)'
+                : coat.id === 'tuxedo'
+                  ? '#23232C'
+                  : coat.id === 'capybara'
+                    ? '#24170F'
+                    : coat.lid;
+          ctx.strokeStyle = smileStroke;
+          ctx.lineWidth = coat.species === 'capybara' ? 1.45 : 1.25;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          if (coat.species === 'capybara') {
+            // Iconic chill capybara Y-snout mouth
+            ctx.moveTo(0, 1.0);
+            ctx.lineTo(0, 3.0);
+            ctx.moveTo(-4.4, 3.8);
+            ctx.quadraticCurveTo(0, 2.2, 4.4, 3.8);
+          } else {
+            // Tiny stem under nose + left/right :3 cheek arcs
+            ctx.moveTo(0, 0.65);
+            ctx.lineTo(0, 1.95);
+            ctx.moveTo(0, 1.9);
+            ctx.quadraticCurveTo(-1.95, 3.75, -3.7, 1.65);
+            ctx.moveTo(0, 1.9);
+            ctx.quadraticCurveTo(1.95, 3.75, 3.7, 1.65);
+          }
+          ctx.stroke();
+        }
+
+        // 2c. Species-tuned button nose
+        const isDarkNoseFriend =
+          coat.species === 'shiba' ||
+          coat.species === 'corgi' ||
+          coat.species === 'panda' ||
+          coat.species === 'redPanda';
+
+        if (coat.species === 'capybara') {
+          // Wide chill dark-brown capybara snout nose with twin nostril ticks
+          ctx.fillStyle = '#2B1C12';
+          ctx.beginPath();
+          ctx.ellipse(0, -0.35, 3.6, 1.9, 0, 0, TAU);
+          ctx.fill();
+        } else if (isDarkNoseFriend) {
+          // Cute rounded dark dog/bear button nose
+          ctx.fillStyle = '#231A16';
+          ctx.beginPath();
+          ctx.moveTo(0, 1.35);
+          ctx.quadraticCurveTo(-2.45, 0.2, -2.25, -1.05);
+          ctx.quadraticCurveTo(0, -1.65, 2.25, -1.05);
+          ctx.quadraticCurveTo(2.45, 0.2, 0, 1.35);
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          // Tiny adorable rounded triangle button nose (cats, ghost, bunny)
+          const noseColor =
+            coat.id === 'ghost'
+              ? '#8FA8CE'
+              : darkFace
+                ? '#D98594'
+                : '#F49AA8';
+          ctx.fillStyle = noseColor;
+          ctx.beginPath();
+          ctx.moveTo(0, 1.05);
+          ctx.quadraticCurveTo(-1.75, 0.1, -1.65, -0.82);
+          ctx.quadraticCurveTo(0, -1.32, 1.65, -0.82);
+          ctx.quadraticCurveTo(1.75, 0.1, 0, 1.05);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        ctx.restore();
+      }
+    }
+
+    // 3. Big Cartoony Open Mouth with bright pink tongue & twin white fangs
+    if (mouthOpen > 0.06) {
+      const mFrame = computeSkullDecalFrame(skeleton, lookAz * 0.4, -0.33);
+      if (coat.species === 'capybara') {
+        const capMouth = projectPoint(skeleton.internal.headPoint(0, -7.2, 30.8));
+        mFrame.px = capMouth.x;
+        mFrame.py = capMouth.y;
+        mFrame.depth = capMouth.depth;
+      }
+      const mAlpha = smoothstep(0.08, 0.36, mFrame.facing);
+      if (mAlpha > 0.01) {
+        const occluderDepth = scene.sampleDepthAt(
+          mFrame.px,
+          mFrame.py,
+          PART_HEAD | PART_EAR
+        );
+        if (occluderDepth <= mFrame.depth + 2.8) {
+          ctx.save();
+          ctx.globalAlpha = mAlpha;
+          ctx.transform(
+            mFrame.ux,
+            mFrame.uy,
+            mFrame.vx,
+            mFrame.vy,
+            mFrame.px,
+            mFrame.py
+          );
+
+          const openAmt = smoothstep(0.06, 0.18, mouthOpen) * mouthOpen;
+          const mw = 5.4 + openAmt * 3.0;
+          const mh = 2.0 + openAmt * 6.0;
+
+          // Rounder cartoon mouth silhouette
+          ctx.beginPath();
+          ctx.moveTo(-mw, -mh * 0.26);
+          ctx.quadraticCurveTo(-mw * 0.45, -mh * 0.48, 0, -mh * 0.34);
+          ctx.quadraticCurveTo(mw * 0.45, -mh * 0.48, mw, -mh * 0.26);
+          ctx.bezierCurveTo(mw * 0.96, mh * 0.78, mw * 0.5, mh * 1.06, 0, mh * 1.06);
+          ctx.bezierCurveTo(-mw * 0.5, mh * 1.06, -mw * 0.96, mh * 0.78, -mw, -mh * 0.26);
           ctx.closePath();
 
-          ctx.fillStyle = '#F6879A';
+          ctx.fillStyle = coat.mouth;
           ctx.fill();
-          ctx.strokeStyle = '#B8455C';
+
+          // Clipped interior details: pink tongue + cute teeth/fangs
+          ctx.save();
+          ctx.clip();
+
+          ctx.fillStyle = coat.tongue;
+          ctx.beginPath();
+          ctx.ellipse(0, mh * 0.72, mw * 0.62, mh * 0.54, 0, 0, TAU);
+          ctx.fill();
+
+          if (mouthOpen > 0.14 && coat.species !== 'capybara' && coat.species !== 'bunny') {
+            const fangLen = clamp((mouthOpen - 0.12) * 3.1, 0.8, 2.8);
+            ctx.fillStyle = '#FFFFFF';
+            for (const s of [-1, 1] as const) {
+              const fx = s * mw * 0.46;
+              const fy = -mh * 0.34;
+              ctx.beginPath();
+              ctx.moveTo(fx - 1.35, fy);
+              ctx.lineTo(fx + 1.35, fy);
+              ctx.quadraticCurveTo(fx + 0.35, fy + fangLen * 0.95, fx, fy + fangLen);
+              ctx.quadraticCurveTo(fx - 0.35, fy + fangLen * 0.95, fx - 1.35, fy);
+              ctx.closePath();
+              ctx.fill();
+            }
+          }
+          ctx.restore();
+
+          // Crisp cartoon outline around open mouth
+          ctx.strokeStyle =
+            coat.id === 'black' || coat.id === 'tuxedo'
+              ? 'rgba(255, 210, 218, 0.32)'
+              : coat.lid;
           ctx.lineWidth = 1.05;
           ctx.lineJoin = 'round';
           ctx.stroke();
 
-          // Cute tiny center crease line on the blep tongue
-          ctx.strokeStyle = '#C7516A';
-          ctx.lineWidth = 0.82;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(0, 0.45);
-          ctx.lineTo(0, th * 0.64);
-          ctx.stroke();
-
-          // Subtle glossy tongue shine dot
-          ctx.fillStyle = 'rgba(255, 226, 234, 0.65)';
-          ctx.beginPath();
-          ctx.ellipse(-tw * 0.32, th * 0.48, tw * 0.18, th * 0.14, -0.25, 0, TAU);
-          ctx.fill();
-
           ctx.restore();
         }
-      }
-
-      // 2b. Crisp mini :3 (ω) smile curve when mouth is closed
-      if (mouthOpen <= 0.06) {
-        const smileStroke =
-          coat.id === 'black'
-            ? 'rgba(235, 196, 134, 0.82)'
-            : coat.id === 'siamese'
-              ? 'rgba(224, 195, 178, 0.78)'
-              : coat.id === 'tuxedo'
-                ? '#23232C'
-                : coat.lid;
-        ctx.strokeStyle = smileStroke;
-        ctx.lineWidth = 1.25;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.beginPath();
-        // Tiny stem under nose
-        ctx.moveTo(0, 0.65);
-        ctx.lineTo(0, 1.95);
-        // Left & right cute :3 cheek arcs
-        ctx.moveTo(0, 1.9);
-        ctx.quadraticCurveTo(-1.95, 3.75, -3.7, 1.65);
-        ctx.moveTo(0, 1.9);
-        ctx.quadraticCurveTo(1.95, 3.75, 3.7, 1.65);
-        ctx.stroke();
-      }
-
-      // 2c. Tiny adorable rounded triangle button nose
-      const noseColor = darkFace ? '#D98594' : '#F49AA8';
-      ctx.fillStyle = noseColor;
-      ctx.beginPath();
-      ctx.moveTo(0, 1.05);
-      ctx.quadraticCurveTo(-1.75, 0.1, -1.65, -0.82);
-      ctx.quadraticCurveTo(0, -1.32, 1.65, -0.82);
-      ctx.quadraticCurveTo(1.75, 0.1, 0, 1.05);
-      ctx.closePath();
-      ctx.fill();
-
-      // Tiny glossy nose highlight dot
-      ctx.fillStyle = 'rgba(255, 240, 244, 0.62)';
-      ctx.beginPath();
-      ctx.arc(-0.48, -0.5, 0.4, 0, TAU);
-      ctx.fill();
-
-      ctx.restore();
-    }
-  }
-
-  // 3. Big Cartoony Open Mouth with bright pink tongue & twin white fangs
-  if (mouthOpen > 0.06) {
-    const mFrame = computeSkullDecalFrame(skeleton, lookAz * 0.4, -0.33);
-    const mAlpha = smoothstep(0.08, 0.36, mFrame.facing);
-    if (mAlpha > 0.01) {
-      const occluderDepth = scene.sampleDepthAt(
-        mFrame.px,
-        mFrame.py,
-        PART_HEAD | PART_EAR
-      );
-      if (occluderDepth <= mFrame.depth + 2.8) {
-        ctx.save();
-        ctx.globalAlpha = mAlpha;
-        ctx.transform(
-          mFrame.ux,
-          mFrame.uy,
-          mFrame.vx,
-          mFrame.vy,
-          mFrame.px,
-          mFrame.py
-        );
-
-        const openAmt = smoothstep(0.06, 0.18, mouthOpen) * mouthOpen;
-        const mw = 5.4 + openAmt * 3.0;
-        const mh = 2.0 + openAmt * 6.0;
-
-        // Rounder cartoon cat-mouth (:D / w-top lip) silhouette
-        ctx.beginPath();
-        ctx.moveTo(-mw, -mh * 0.26);
-        ctx.quadraticCurveTo(-mw * 0.45, -mh * 0.48, 0, -mh * 0.34);
-        ctx.quadraticCurveTo(mw * 0.45, -mh * 0.48, mw, -mh * 0.26);
-        ctx.bezierCurveTo(mw * 0.96, mh * 0.78, mw * 0.5, mh * 1.06, 0, mh * 1.06);
-        ctx.bezierCurveTo(-mw * 0.5, mh * 1.06, -mw * 0.96, mh * 0.78, -mw, -mh * 0.26);
-        ctx.closePath();
-
-        ctx.fillStyle = coat.mouth;
-        ctx.fill();
-
-        // Clipped interior details: bright pink tongue + twin white fangs
-        ctx.save();
-        ctx.clip();
-
-        // Plump bright pink tongue at lower mouth
-        ctx.fillStyle = '#F6879A';
-        ctx.beginPath();
-        ctx.ellipse(0, mh * 0.72, mw * 0.62, mh * 0.54, 0, 0, TAU);
-        ctx.fill();
-
-        // Subtle highlight on tongue
-        ctx.fillStyle = 'rgba(255, 224, 232, 0.5)';
-        ctx.beginPath();
-        ctx.ellipse(-mw * 0.18, mh * 0.55, mw * 0.22, mh * 0.14, -0.2, 0, TAU);
-        ctx.fill();
-
-        // Two cute little white fangs poking down from upper lip
-        if (mouthOpen > 0.14) {
-          const fangLen = clamp((mouthOpen - 0.12) * 3.1, 0.8, 2.8);
-          ctx.fillStyle = '#FFFFFF';
-          for (const s of [-1, 1] as const) {
-            const fx = s * mw * 0.46;
-            const fy = -mh * 0.34;
-            ctx.beginPath();
-            ctx.moveTo(fx - 1.35, fy);
-            ctx.lineTo(fx + 1.35, fy);
-            ctx.quadraticCurveTo(fx + 0.35, fy + fangLen * 0.95, fx, fy + fangLen);
-            ctx.quadraticCurveTo(fx - 0.35, fy + fangLen * 0.95, fx - 1.35, fy);
-            ctx.closePath();
-            ctx.fill();
-          }
-        }
-        ctx.restore();
-
-        // Crisp cartoon outline around open mouth
-        ctx.strokeStyle =
-          coat.id === 'black' || coat.id === 'tuxedo'
-            ? 'rgba(255, 210, 218, 0.32)'
-            : coat.lid;
-        ctx.lineWidth = 1.05;
-        ctx.lineJoin = 'round';
-        ctx.stroke();
-
-        ctx.restore();
       }
     }
   }
@@ -1387,28 +2170,512 @@ function drawRimHighlights(
     );
   }
 
-  const tailPts = skeleton.tail;
-  const tailRadii = tailPts.map((_, idx) => skeleton.internal.tailRadius(idx));
-  drawChainCrease(tailPts, tailRadii, PART_TAIL);
+  if (coat.species === 'cat' || coat.species === 'redPanda') {
+    const tailChain = getSpeciesTailChain(skeleton, coat.species, false);
+    drawChainCrease(tailChain.points, tailChain.radii, PART_TAIL);
+  }
 
-  // Subtle inner-ear concavity highlight for forward-facing ears
-  const headFacing = dot3(skeleton.headAxes.z, VIEW_DIR);
-  const earFade = smoothstep(0.18, 0.55, headFacing);
-  if (earFade > 0.02) {
-    ctx.globalAlpha = 0.35 * earFade;
-    ctx.strokeStyle = coat.rim;
-    ctx.lineWidth = 1.6;
-    for (const ear of [skeleton.earL, skeleton.earR]) {
-      const pBase = projectPoint(ear.base);
-      const pTip = projectPoint(ear.tip);
-      ctx.beginPath();
-      ctx.moveTo(lerp(pBase.x, pTip.x, 0.22), lerp(pBase.y, pTip.y, 0.22));
-      ctx.lineTo(lerp(pBase.x, pTip.x, 0.72), lerp(pBase.y, pTip.y, 0.72));
-      ctx.stroke();
+  // Subtle inner-ear concavity highlight for forward-facing pointed ears
+  if (
+    coat.species === 'cat' ||
+    coat.species === 'shiba' ||
+    coat.species === 'corgi' ||
+    coat.species === 'redPanda'
+  ) {
+    const headFacing = dot3(skeleton.headAxes.z, VIEW_DIR);
+    const earFade = smoothstep(0.18, 0.55, headFacing);
+    if (earFade > 0.02) {
+      ctx.globalAlpha = 0.35 * earFade;
+      ctx.strokeStyle = coat.rim;
+      ctx.lineWidth = 1.6;
+      for (const ear of [skeleton.earL, skeleton.earR]) {
+        const pBase = projectPoint(ear.base);
+        const pTip = projectPoint(ear.tip);
+        ctx.beginPath();
+        ctx.moveTo(lerp(pBase.x, pTip.x, 0.22), lerp(pBase.y, pTip.y, 0.22));
+        ctx.lineTo(lerp(pBase.x, pTip.x, 0.72), lerp(pBase.y, pTip.y, 0.72));
+        ctx.stroke();
+      }
     }
   }
 
   ctx.restore();
+}
+
+function drawHeadAccessory(
+  ctx: CanvasRenderingContext2D,
+  pose: CatPoseData,
+  skeleton: SolvedSkeleton,
+  coat: CoatStyle,
+  accessory: AccessoryId
+): void {
+  if (accessory === 'none') return;
+
+  const { headPoint } = skeleton.internal;
+  const up2d = projectDir2D(skeleton.headAxes.y);
+  const headTilt = Math.atan2(up2d.x, -up2d.y);
+  const headFacing = dot3(skeleton.headAxes.z, VIEW_DIR);
+  const duckAdjust = coat.species === 'duck' ? -1.4 : 0;
+
+  if (accessory === 'bread') {
+    // Iconic "inbread" sliced toast collar framing the companion's face!
+    const anchor = headPoint(0, 1.0, 4.5);
+    const p = projectPoint(anchor);
+    const horizForeshorten = clamp(0.45 + 0.55 * Math.abs(headFacing), 0.45, 1.0);
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(headTilt);
+    ctx.scale(horizForeshorten, 1);
+
+    const traceToastOuter = (inset = 0): void => {
+      const w = 39.5 - inset;
+      const topY = -36.5 + inset;
+      const shoulderY = -16.5;
+      const botY = 30.5 - inset;
+      ctx.beginPath();
+      ctx.moveTo(-w * 0.84, botY);
+      ctx.lineTo(-w * 0.86, shoulderY);
+      ctx.bezierCurveTo(-w * 1.12, topY + 2, -w * 0.65, topY - 4, 0, topY - 3.5);
+      ctx.bezierCurveTo(w * 0.65, topY - 4, w * 1.12, topY + 2, w * 0.86, shoulderY);
+      ctx.lineTo(w * 0.84, botY);
+      ctx.quadraticCurveTo(w * 0.84, botY + 3.5, w * 0.65, botY + 3.5);
+      ctx.lineTo(-w * 0.65, botY + 3.5);
+      ctx.quadraticCurveTo(-w * 0.84, botY + 3.5, -w * 0.84, botY);
+      ctx.closePath();
+    };
+
+    const traceFaceHole = (): void => {
+      ctx.ellipse(0, 1.5, 22.8, 19.6, 0, 0, TAU);
+    };
+
+    // Crisp sticker halo around outer toast crust
+    traceToastOuter(0);
+    ctx.strokeStyle = STICKER_OUTLINE_COLOR;
+    ctx.lineWidth = 5.2;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    // Golden-brown toasted bread crust ring (evenodd punches clean hole for the face!)
+    ctx.beginPath();
+    traceToastOuter(0);
+    ctx.moveTo(22.8, 1.5);
+    traceFaceHole();
+    ctx.fillStyle = '#B86B27';
+    ctx.fill('evenodd');
+
+    // Warm golden inner toast crumb slice
+    ctx.beginPath();
+    traceToastOuter(4.4);
+    ctx.moveTo(22.8, 1.5);
+    traceFaceHole();
+    ctx.fillStyle = '#F7E7C6';
+    ctx.fill('evenodd');
+
+    // Crisp comic crust outline + soft toasted inner face-hole edge
+    traceToastOuter(0);
+    ctx.strokeStyle = '#6E3B10';
+    ctx.lineWidth = 1.6;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    ctx.beginPath();
+    traceFaceHole();
+    ctx.strokeStyle = '#C99B62';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Cute tiny bread crumb pores
+    ctx.fillStyle = 'rgba(184, 130, 72, 0.38)';
+    for (const [cx, cy, cr] of [
+      [-26, -16, 1.5],
+      [25, -18, 1.7],
+      [-28, 10, 1.3],
+      [27, 14, 1.5],
+      [-14, -27, 1.4],
+      [15, -26, 1.2],
+      [0, 26, 1.4],
+    ] as const) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, cr, 0, TAU);
+      ctx.fill();
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  if (accessory === 'tangerine') {
+    // Plump 3D-projected juicy orange orb sitting on the crown with tiny bounce & green leaf!
+    const bounce = Math.abs(Math.sin(pose.fx.phase * 3.2)) * 1.1;
+    const anchor = headPoint(0, 26.2 + duckAdjust + bounce, 1.5);
+    const p = projectPoint(anchor);
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(headTilt * 0.85);
+
+    const rx = 10.6;
+    const ry = 8.9;
+
+    // Cute green tangerine leaf + brown stem behind/top of orb
+    ctx.save();
+    ctx.translate(1.2, -ry + 1.4);
+    ctx.rotate(0.28 + Math.sin(pose.fx.phase * 3.2) * 0.08);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(5.5, -5.8, 10.2, -2.4);
+    ctx.quadraticCurveTo(6.2, 2.2, 0, 0);
+    ctx.closePath();
+    ctx.strokeStyle = STICKER_OUTLINE_COLOR;
+    ctx.lineWidth = 3.2;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.fillStyle = '#4EB848';
+    ctx.fill();
+    ctx.strokeStyle = '#2A6E27';
+    ctx.lineWidth = 1.15;
+    ctx.stroke();
+    ctx.restore();
+
+    // Sticker outline around tangerine body
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, TAU);
+    ctx.strokeStyle = STICKER_OUTLINE_COLOR;
+    ctx.lineWidth = 3.6;
+    ctx.stroke();
+
+    // Juicy flat-cartoon orange fill + warm lower shading band
+    ctx.fillStyle = '#FF8C1A';
+    ctx.fill();
+
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = '#E66E00';
+    ctx.beginPath();
+    ctx.ellipse(0, 4.6, rx * 1.05, ry * 0.72, 0, 0, TAU);
+    ctx.fill();
+
+    ctx.fillStyle = '#FFA947';
+    ctx.beginPath();
+    ctx.ellipse(-3.2, -3.2, rx * 0.42, ry * 0.28, -0.35, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+
+    // Crisp cartoon rim
+    ctx.strokeStyle = '#AD4D00';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, TAU);
+    ctx.stroke();
+
+    // Tiny stem dimple at top
+    ctx.fillStyle = '#5E3A1A';
+    ctx.beginPath();
+    ctx.ellipse(0.4, -ry + 2.2, 2.1, 1.0, 0, 0, TAU);
+    ctx.fill();
+
+    ctx.restore();
+    return;
+  }
+
+  if (accessory === 'frogHat') {
+    // Lime-green dome cap hugging top of skull + two derpy bulging frog eyes on top!
+    const anchor = headPoint(0, 18.0 + duckAdjust, 2.0);
+    const p = projectPoint(anchor);
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(headTilt);
+
+    // Sticker halo behind frog hat silhouette (dome + twin eye bumps)
+    const traceFrogCap = (): void => {
+      ctx.beginPath();
+      ctx.arc(-11.5, -10.5, 7.2, 0, TAU);
+      ctx.arc(11.5, -10.5, 7.2, 0, TAU);
+      ctx.moveTo(-24.5, 5.5);
+      ctx.bezierCurveTo(-24.5, -14.5, 24.5, -14.5, 24.5, 5.5);
+      ctx.quadraticCurveTo(0, 1.5, -24.5, 5.5);
+      ctx.closePath();
+    };
+
+    traceFrogCap();
+    ctx.strokeStyle = STICKER_OUTLINE_COLOR;
+    ctx.lineWidth = 4.4;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    // Main lime-green frog cap dome
+    ctx.beginPath();
+    ctx.moveTo(-24.5, 5.5);
+    ctx.bezierCurveTo(-24.5, -14.5, 24.5, -14.5, 24.5, 5.5);
+    ctx.quadraticCurveTo(0, 1.5, -24.5, 5.5);
+    ctx.closePath();
+    ctx.fillStyle = '#72C94E';
+    ctx.fill();
+    ctx.strokeStyle = '#3B7825';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Two bulging derpy frog eyes sitting on top of the hat!
+    for (const side of [-1, 1] as const) {
+      const ex = side * 11.5;
+      const ey = -10.5;
+      ctx.fillStyle = '#72C94E';
+      ctx.strokeStyle = '#3B7825';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 7.2, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+
+      // White frog eyeball disc
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(ex, ey, 4.9, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = '#3B7825';
+      ctx.lineWidth = 1.0;
+      ctx.stroke();
+
+      // Tiny blank derpy wall-eyed black frog pupil (zero catchlights!)
+      ctx.fillStyle = '#141816';
+      ctx.beginPath();
+      ctx.arc(ex + side * 1.1, ey - 0.3, 2.2, 0, TAU);
+      ctx.fill();
+    }
+
+    // Subtle cute frog smile line on front brim when facing forward
+    if (headFacing > 0.08) {
+      ctx.strokeStyle = '#3B7825';
+      ctx.lineWidth = 1.3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-6.2, -1.0);
+      ctx.quadraticCurveTo(0, 2.4, 6.2, -1.0);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  if (accessory === 'ribbon') {
+    // Charming two-loop pink/coral bow + center knot perched jauntily on the crown!
+    const anchor = headPoint(0, 23.8 + duckAdjust, 4.2);
+    const p = projectPoint(anchor);
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(headTilt - 0.12);
+
+    const traceBow = (): void => {
+      // Left loop
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.bezierCurveTo(-5, -9.5, -16.5, -9.2, -16.0, -0.5);
+      ctx.bezierCurveTo(-15.5, 7.8, -5.5, 7.6, 0, 1.0);
+      // Right loop
+      ctx.moveTo(0, 0);
+      ctx.bezierCurveTo(5, -9.5, 16.5, -9.2, 16.0, -0.5);
+      ctx.bezierCurveTo(15.5, 7.8, 5.5, 7.6, 0, 1.0);
+      ctx.closePath();
+    };
+
+    // Cute dangling ribbon tails
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-2.5, 2.5);
+    ctx.lineTo(-9.0, 10.5);
+    ctx.lineTo(-4.0, 9.8);
+    ctx.lineTo(-1.0, 3.0);
+    ctx.moveTo(2.5, 2.5);
+    ctx.lineTo(9.0, 10.5);
+    ctx.lineTo(4.0, 9.8);
+    ctx.lineTo(1.0, 3.0);
+    ctx.strokeStyle = STICKER_OUTLINE_COLOR;
+    ctx.lineWidth = 3.2;
+    ctx.stroke();
+    ctx.fillStyle = '#FF6F9C';
+    ctx.fill();
+    ctx.strokeStyle = '#BD3563';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Main bow loops with sticker outline
+    traceBow();
+    ctx.strokeStyle = STICKER_OUTLINE_COLOR;
+    ctx.lineWidth = 3.8;
+    ctx.stroke();
+    ctx.fillStyle = '#FF6F9C';
+    ctx.fill();
+    ctx.strokeStyle = '#BD3563';
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+
+    // Inner bow fold creases
+    ctx.strokeStyle = '#C93B6B';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(-3.5, 0);
+    ctx.lineTo(-9.8, -1.6);
+    ctx.moveTo(3.5, 0);
+    ctx.lineTo(9.8, -1.6);
+    ctx.stroke();
+
+    // Plump center bow knot
+    ctx.fillStyle = '#FF8AB0';
+    ctx.strokeStyle = '#BD3563';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.ellipse(0, 0.2, 4.2, 4.4, 0, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+    return;
+  }
+
+  if (accessory === 'crown') {
+    // Crisp 3-peak golden mini crown with coral-red & teal jewel dots tilted jauntily on crown!
+    const anchor = headPoint(2.5, 24.8 + duckAdjust, 3.0);
+    const p = projectPoint(anchor);
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(headTilt + 0.14);
+
+    const traceCrown = (): void => {
+      ctx.beginPath();
+      ctx.moveTo(-11.5, 5.5);
+      ctx.lineTo(-13.8, -6.2);
+      ctx.lineTo(-5.8, -0.5);
+      ctx.lineTo(0, -10.5);
+      ctx.lineTo(5.8, -0.5);
+      ctx.lineTo(13.8, -6.2);
+      ctx.lineTo(11.5, 5.5);
+      ctx.quadraticCurveTo(0, 7.6, -11.5, 5.5);
+      ctx.closePath();
+    };
+
+    // Sticker halo
+    traceCrown();
+    ctx.strokeStyle = STICKER_OUTLINE_COLOR;
+    ctx.lineWidth = 3.8;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    // Golden crown fill + darker gold lower band
+    ctx.fillStyle = '#FFD23F';
+    ctx.fill();
+
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = '#EBB01E';
+    ctx.fillRect(-16, 1.8, 32, 8);
+    ctx.restore();
+
+    traceCrown();
+    ctx.strokeStyle = '#B8790B';
+    ctx.lineWidth = 1.35;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    // Cute tiny golden spheres on the 3 crown peaks
+    for (const [bx, by] of [
+      [-13.8, -6.8],
+      [0, -11.2],
+      [13.8, -6.8],
+    ] as const) {
+      ctx.fillStyle = '#FFE270';
+      ctx.strokeStyle = '#B8790B';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.arc(bx, by, 2.0, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Tiny royal jewel dots (coral-red center, teal sides)
+    ctx.fillStyle = '#EE4B6A';
+    ctx.beginPath();
+    ctx.arc(0, 2.8, 2.0, 0, TAU);
+    ctx.fill();
+
+    ctx.fillStyle = '#2EC4B6';
+    ctx.beginPath();
+    ctx.arc(-6.6, 2.4, 1.5, 0, TAU);
+    ctx.arc(6.6, 2.4, 1.5, 0, TAU);
+    ctx.fill();
+
+    ctx.restore();
+    return;
+  }
+
+  if (accessory === 'sprout') {
+    // Curved green stem + two tiny swaying leaves sprouting from top of skull!
+    const anchor = headPoint(0, 21.5 + duckAdjust, 1.0);
+    const p = projectPoint(anchor);
+    const sway = Math.sin(pose.fx.phase * 3.8) * 0.16;
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(headTilt + sway);
+
+    // Stem sticker halo + crisp green stem
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, 1.5);
+    ctx.quadraticCurveTo(-1.8, -7.0, 0.4, -15.0);
+    ctx.strokeStyle = STICKER_OUTLINE_COLOR;
+    ctx.lineWidth = 5.0;
+    ctx.stroke();
+
+    ctx.strokeStyle = '#2E7D2B';
+    ctx.lineWidth = 3.2;
+    ctx.stroke();
+    ctx.strokeStyle = '#56BD44';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Two bouncy teardrop leaves at stem tip
+    const drawLeaf = (dir: -1 | 1, fill: string): void => {
+      ctx.save();
+      ctx.translate(0.4, -14.6);
+      ctx.rotate(dir * (0.55 + Math.cos(pose.fx.phase * 3.8) * 0.08));
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(dir * 6.5, -6.4, dir * 12.2, -1.8);
+      ctx.quadraticCurveTo(dir * 6.8, 3.8, 0, 0);
+      ctx.closePath();
+
+      ctx.strokeStyle = STICKER_OUTLINE_COLOR;
+      ctx.lineWidth = 3.4;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.strokeStyle = '#2A6E27';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      // Tiny leaf center vein
+      ctx.strokeStyle = '#2E7D2B';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(dir * 1.4, -0.3);
+      ctx.lineTo(dir * 7.8, -1.4);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    drawLeaf(-1, '#6CD458');
+    drawLeaf(1, '#54BC44');
+
+    ctx.restore();
+  }
 }
 
 function drawFourPointStar(
@@ -1723,26 +2990,32 @@ function drawMeowBubble(
   pose: CatPoseData,
   skeleton: SolvedSkeleton,
   viewBounds?: [number, number, number, number],
-  transform?: { x: number; y: number; scale: number }
+  transform?: { x: number; y: number; scale: number },
+  coat?: CoatStyle
 ): void {
   const meow = clamp(pose.fx.meow, 0, 1);
   if (meow <= 0.02) return;
 
+  const activeCoat = coat ?? getCoatStyle();
   const loud = clamp(pose.fx.loud, 0, 1);
   const boilAmt = (0.72 + loud * 1.05) * (0.4 + 0.6 * clamp(pose.fx.boil, 0, 1.5));
   const boilStep = Math.floor(pose.fx.phase * 11 + pose.fx.boil * 6);
 
-  // Anchor near upper-right of chibi head; tail points toward cat mouth
+  // Anchor near upper-right of chibi head; tail points toward mouth
   const mouth3D = skeleton.internal.headPoint(0, -6, 20);
   const pMouth = projectPoint(mouth3D);
   const pHead = projectPoint(skeleton.head);
 
-  const label = loud > 0.45 ? 'MEOW!' : 'meow~';
-  // Bouncy cartoon pop-in scale
+  const cryWord = activeCoat.cryWord || 'MEOW!';
+  const softWord = `${cryWord.replace(/!+$/, '').toLowerCase()}~`;
+  const label = loud > 0.45 ? cryWord : softWord;
+
+  // Bouncy cartoon pop-in scale & dynamic width for all cry words (BOO! .. SQUEAK!)
   const popIn = smoothstep(0, 0.28, meow);
   const popOvershoot = 1 + Math.sin(popIn * Math.PI) * 0.1;
   const popScale = (0.7 + 0.34 * popIn + loud * 0.16) * popOvershoot;
-  const halfW = (loud > 0.45 ? 32 : 26) * popScale;
+  const baseHalfW = Math.max(26, 11 + label.length * 4.4);
+  const halfW = (loud > 0.45 ? baseHalfW * 1.08 : baseHalfW * 0.94) * popScale;
   const halfH = (loud > 0.45 ? 15.5 : 13) * popScale;
 
   let bx = pHead.x + 38;
@@ -1856,14 +3129,18 @@ function drawMeowBubble(
   ctx.fillStyle = '#FFFDF9';
   ctx.fill();
 
-  // Bold hand-lettered text with subtle boil jitter
+  // Bold hand-lettered comic text with crisp outline & subtle boil jitter
   const fontSize = Math.round((loud > 0.45 ? 13.5 : 11.5) * popScale);
   ctx.font = `900 ${fontSize}px ui-rounded, "SF Pro Rounded", system-ui, -apple-system, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = loud > 0.45 ? '#D6284F' : '#141418';
   const textJx = hashBoil(boilStep * 11 + 1) * boilAmt * 0.45;
   const textJy = hashBoil(boilStep * 17 + 2) * boilAmt * 0.45;
+  ctx.lineWidth = loud > 0.45 ? 2.4 : 1.6;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = loud > 0.45 ? '#FFFDF9' : 'rgba(255, 253, 249, 0.85)';
+  ctx.strokeText(label, bx + textJx, by + 0.6 + textJy);
+  ctx.fillStyle = loud > 0.45 ? '#D6284F' : '#141418';
   ctx.fillText(label, bx + textJx, by + 0.6 + textJy);
 
   ctx.restore();
@@ -1875,7 +3152,8 @@ export function drawCatFx(
   skeleton: SolvedSkeleton,
   layer: 'back' | 'front' | 'both' = 'both',
   viewBounds?: [number, number, number, number],
-  transform?: { x: number; y: number; scale: number }
+  transform?: { x: number; y: number; scale: number },
+  coat?: CoatStyle
 ): void {
   const fx = pose.fx;
   const drawBack = layer === 'back' || layer === 'both';
@@ -2008,9 +3286,9 @@ export function drawCatFx(
     drawImpactBurst(ctx, skeleton.legFR.paw, fx.impactR, 1);
   }
 
-  // 8. Hand-drawn boiling MEOW! speech bubble clamped to viewBounds
+  // 8. Hand-drawn boiling cry speech bubble clamped to viewBounds
   if (fx.meow > 0.02) {
-    drawMeowBubble(ctx, pose, skeleton, viewBounds, transform);
+    drawMeowBubble(ctx, pose, skeleton, viewBounds, transform, coat);
   }
 }
 
@@ -2133,6 +3411,8 @@ export function drawCat(
   if (!Number.isFinite(scale) || scale <= 0) return null;
 
   const coat = getCoatStyle(options?.coat);
+  const effectiveAccessory: AccessoryId =
+    options?.accessory ?? coat.defaultAccessory ?? 'none';
   const showShadow = options?.shadow ?? true;
   const showOutline = options?.outline ?? true;
   const showRim = options?.rim ?? true;
@@ -2144,22 +3424,44 @@ export function drawCat(
   const scene = buildCatSdf(skeleton, {
     hiRes: scale >= 0.45,
     includeOutline: showOutline,
+    species: coat.species,
+    extraCheeks: coat.id === 'british',
   });
 
-  const transformInfo = { x, y, scale };
+  const floatLift =
+    coat.floatAmp && coat.floatAmp > 0
+      ? Math.sin(pose.fx.phase * 2.5) * coat.floatAmp
+      : 0;
+  const bodyOpacity =
+    coat.opacity !== undefined && coat.opacity < 1
+      ? clamp(coat.opacity, 0.1, 1)
+      : 1;
+
+  const transformInfo = { x, y: y - floatLift * scale, scale };
 
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(scale, scale);
 
-  // 1. Ground shadow
+  // 1. Ground shadow (stays anchored on floor while Ghost Cat gently hovers!)
   if (showShadow && pose.shadow.alpha > 0.005) {
     drawGroundShadow(ctx, skeleton, pose);
   }
 
+  // Apply gentle eerie hover lift for Ghost Cat (or zero for grounded companions)
+  if (floatLift !== 0) {
+    ctx.translate(0, -floatLift);
+  }
+
   // 2. Back FX (orbiting stars behind head + purr aura)
   if (showFx) {
-    drawCatFx(ctx, pose, skeleton, 'back', viewBounds, transformInfo);
+    drawCatFx(ctx, pose, skeleton, 'back', viewBounds, transformInfo, coat);
+  }
+
+  // 3-5. Body silhouette, sticker outline, species patterns & light-coat hairline (respects Ghost translucency)
+  ctx.save();
+  if (bodyOpacity < 1) {
+    ctx.globalAlpha *= bodyOpacity;
   }
 
   // 3. SDF sticker outline (#F6F6F3)
@@ -2177,7 +3479,7 @@ export function drawCat(
     ctx.fillStyle = coat.fur;
     ctx.fill('nonzero');
 
-    // 5. Clipped 3D surface patterns (tabby, tuxedo, calico, siamese)
+    // 5. Clipped 3D surface patterns (tabby, tuxedo, calico, siamese, species markings)
     if (coat.pattern !== 'solid') {
       ctx.save();
       ctx.beginPath();
@@ -2187,12 +3489,24 @@ export function drawCat(
       ctx.restore();
     }
 
-    // Subtle crisp hairline contour for very light coats so they stay legible on bright surfaces
-    if (coat.id === 'white' || coat.id === 'calico') {
+    // Subtle crisp hairline contour for light-colored companions so they pop cleanly on light backgrounds
+    const isLightCoat =
+      coat.id === 'white' ||
+      coat.id === 'calico' ||
+      coat.id === 'panda' ||
+      coat.id === 'bunny' ||
+      coat.id === 'duck' ||
+      coat.id === 'ghost';
+    if (isLightCoat) {
       ctx.save();
       ctx.beginPath();
       traceSmoothLoops(ctx, scene.silhouetteLoops);
-      ctx.strokeStyle = coat.id === 'white' ? 'rgba(28, 30, 38, 0.24)' : 'rgba(28, 24, 20, 0.14)';
+      ctx.strokeStyle =
+        coat.id === 'ghost'
+          ? 'rgba(110, 148, 198, 0.42)'
+          : coat.id === 'calico'
+            ? 'rgba(28, 24, 20, 0.16)'
+            : 'rgba(28, 30, 38, 0.24)';
       ctx.lineWidth = 1.25;
       ctx.lineJoin = 'round';
       ctx.stroke();
@@ -2200,17 +3514,28 @@ export function drawCat(
     }
   }
 
-  // 6. 3D skull decal eyes, open mouth with tongue & fangs, and 8-spoke forehead spinner
-  drawFaceDecals(ctx, pose, skeleton, scene, coat);
-
-  // 7. Depth-contrast rim highlights
+  // 6. Depth-contrast rim highlights
   if (showRim && scene.silhouetteLoops.length > 0) {
     drawRimHighlights(ctx, skeleton, scene, coat);
   }
+  ctx.restore();
 
-  // 8. Front FX (front orbiting stars, Zzz, hearts, paw impacts, boiling MEOW! bubble)
+  // 6.5. Toast collar ('bread') frames the face behind face decals with an evenodd cutout!
+  if (effectiveAccessory === 'bread') {
+    drawHeadAccessory(ctx, pose, skeleton, coat, 'bread');
+  }
+
+  // 7. 3D skull decal eyes, species muzzle / duck beak, open mouth, and 8-spoke forehead spinner
+  drawFaceDecals(ctx, pose, skeleton, scene, coat);
+
+  // 7.5. 3D crown head accessories (tangerine, frogHat, ribbon, crown, sprout)
+  if (effectiveAccessory !== 'none' && effectiveAccessory !== 'bread') {
+    drawHeadAccessory(ctx, pose, skeleton, coat, effectiveAccessory);
+  }
+
+  // 8. Front FX (front orbiting stars, Zzz, hearts, paw impacts, boiling cry speech bubble)
   if (showFx) {
-    drawCatFx(ctx, pose, skeleton, 'front', viewBounds, transformInfo);
+    drawCatFx(ctx, pose, skeleton, 'front', viewBounds, transformInfo, coat);
   }
 
   // 9. Optional debug skeleton bone overlay

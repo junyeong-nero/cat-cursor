@@ -1,4 +1,29 @@
-export type CoatId = 'black' | 'orange' | 'tuxedo' | 'calico' | 'siamese' | 'white';
+export type CoatId =
+  | 'black'
+  | 'orange'
+  | 'tuxedo'
+  | 'calico'
+  | 'siamese'
+  | 'white'
+  | 'greyTabby'
+  | 'british'
+  | 'ghost'
+  | 'capybara'
+  | 'shiba'
+  | 'corgi'
+  | 'panda'
+  | 'bunny'
+  | 'duck'
+  | 'redPanda';
+
+export type AccessoryId =
+  | 'none'
+  | 'tangerine'
+  | 'frogHat'
+  | 'ribbon'
+  | 'bread'
+  | 'crown'
+  | 'sprout';
 
 export type ClipName =
   | 'idle'
@@ -20,6 +45,7 @@ export type ClipName =
 
 export interface DesktopSettings {
   coat: CoatId;
+  accessory: AccessoryId;
   scale: number;
   soundEnabled: boolean;
   volume: number;
@@ -84,6 +110,8 @@ export const IPC_CHANNELS = {
   TRICK: 'cat-desktop:trick',
   MEOW: 'cat-desktop:meow',
   SET_SCALE: 'cat-desktop:set-scale',
+  UPDATE_SETTINGS: 'cat-desktop:update-settings',
+  TRIGGER_TRICK: 'cat-desktop:trigger-trick',
   CLOSE_SIZE_POPUP: 'cat-desktop:close-size-popup',
 } as const;
 
@@ -97,6 +125,8 @@ export interface CatDesktopBridge {
   onTrick: (listener: (clip: ClipName) => void) => () => void;
   onMeow: (listener: (loudness?: number) => void) => () => void;
   setScale: (scale: number, commit?: boolean) => void;
+  updateSettings: (patch: Partial<DesktopSettings>, commit?: boolean) => void;
+  triggerTrick: (clip: ClipName) => void;
   closeSizePopup: () => void;
 }
 

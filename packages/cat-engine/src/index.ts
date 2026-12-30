@@ -40,6 +40,10 @@ export {
   COATS,
   DEFAULT_COAT,
   getCoatStyle,
+  ACCESSORY_LIST,
+  ACCESSORIES,
+  DEFAULT_ACCESSORY,
+  getAccessoryStyle,
 } from './coats.js';
 export {
   drawCat,

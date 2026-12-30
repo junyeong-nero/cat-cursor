@@ -1,7 +1,7 @@
 import { app } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
-import type { CoatId, DesktopSettings } from './ipc-types';
+import type { AccessoryId, CoatId, DesktopSettings } from './ipc-types';
 
 export const SETTINGS_FILENAME = 'cat-cursor-settings.json';
 
@@ -12,10 +12,31 @@ export const COAT_IDS: readonly CoatId[] = [
   'calico',
   'siamese',
   'white',
+  'greyTabby',
+  'british',
+  'ghost',
+  'capybara',
+  'shiba',
+  'corgi',
+  'panda',
+  'bunny',
+  'duck',
+  'redPanda',
+] as const;
+
+export const ACCESSORY_IDS: readonly AccessoryId[] = [
+  'none',
+  'tangerine',
+  'frogHat',
+  'ribbon',
+  'bread',
+  'crown',
+  'sprout',
 ] as const;
 
 export const DEFAULT_SETTINGS: DesktopSettings = {
   coat: 'black',
+  accessory: 'none',
   scale: 0.95,
   soundEnabled: true,
   volume: 0.45,
@@ -27,6 +48,10 @@ export const DEFAULT_SETTINGS: DesktopSettings = {
 
 function isValidCoat(value: unknown): value is CoatId {
   return typeof value === 'string' && (COAT_IDS as readonly string[]).includes(value);
+}
+
+function isValidAccessory(value: unknown): value is AccessoryId {
+  return typeof value === 'string' && (ACCESSORY_IDS as readonly string[]).includes(value);
 }
 
 function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
@@ -47,6 +72,7 @@ export function sanitizeSettings(raw: unknown): DesktopSettings {
   const obj = raw as Record<string, unknown>;
   return {
     coat: isValidCoat(obj.coat) ? obj.coat : DEFAULT_SETTINGS.coat,
+    accessory: isValidAccessory(obj.accessory) ? obj.accessory : DEFAULT_SETTINGS.accessory,
     scale: clampNumber(obj.scale, 0.5, 2.5, DEFAULT_SETTINGS.scale),
     soundEnabled: asBoolean(obj.soundEnabled, DEFAULT_SETTINGS.soundEnabled),
     volume: clampNumber(obj.volume, 0, 1, DEFAULT_SETTINGS.volume),

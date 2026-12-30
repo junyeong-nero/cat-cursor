@@ -2,6 +2,7 @@ import {
   createCatAudio,
   createCatController,
   drawCat,
+  getCoatStyle,
   type CatAudioEngine,
   type CatControllerInstance,
   type ControllerSnapshot,
@@ -17,6 +18,7 @@ import type {
 
 const DEFAULT_RENDERER_SETTINGS: DesktopSettings = {
   coat: 'black',
+  accessory: 'none',
   scale: 0.95,
   soundEnabled: true,
   volume: 0.45,
@@ -185,7 +187,8 @@ function initRenderer(): void {
     }),
     controller.on('meow', ({ loud }) => {
       ensureAudioUnlocked();
-      audio.playMeow(loud);
+      const { soundKind } = getCoatStyle(settings.coat);
+      audio.playCry(soundKind, loud);
     }),
     controller.on('step', ({ speed }) => {
       if (audioUnlocked) {
@@ -292,6 +295,7 @@ function initRenderer(): void {
         y: lastSnapshot.y,
         scale: lastSnapshot.scale,
         coat: settings.coat,
+        accessory: settings.accessory,
         shadow: true,
         outline: true,
         rim: true,

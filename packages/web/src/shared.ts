@@ -1,7 +1,13 @@
 import {
+  ACCESSORY_LIST,
+  COAT_LIST,
   createCatController,
+  DEFAULT_ACCESSORY,
   DEFAULT_COAT,
+  getAccessoryStyle,
   getCoatStyle,
+  type AccessoryId,
+  type AccessoryStyle,
   type CatAudioEngine,
   type CatControllerInstance,
   type ClipName,
@@ -9,14 +15,9 @@ import {
   type CoatStyle,
 } from '@cat-cursor/engine';
 
-export const ORDERED_COATS: readonly CoatId[] = [
-  'black',
-  'orange',
-  'tuxedo',
-  'calico',
-  'siamese',
-  'white',
-] as const;
+export const ORDERED_COATS: readonly CoatId[] = COAT_LIST.map((c) => c.id);
+
+export const ORDERED_ACCESSORIES: readonly AccessoryId[] = ACCESSORY_LIST.map((a) => a.id);
 
 export const ALL_CLIPS: readonly ClipName[] = [
   'idle',
@@ -38,6 +39,7 @@ export const ALL_CLIPS: readonly ClipName[] = [
 ] as const;
 
 const COAT_KEY = 'cat-cursor:coat';
+const ACCESSORY_KEY = 'cat-cursor:accessory';
 const SOUND_KEY = 'cat-cursor:sound';
 const VOLUME_KEY = 'cat-cursor:volume';
 const SIZE_KEY = 'cat-cursor:size';
@@ -112,6 +114,53 @@ export function saveCoat(coat: CoatId): void {
   }
 }
 
+export function isValidAccessory(value: string | null): value is AccessoryId {
+  return value !== null && (ORDERED_ACCESSORIES as readonly string[]).includes(value);
+}
+
+export function loadSavedAccessory(): AccessoryId {
+  try {
+    const raw = window.localStorage.getItem(ACCESSORY_KEY);
+    if (isValidAccessory(raw)) return raw;
+  } catch {
+    // Ignore storage unavailability
+  }
+  return DEFAULT_ACCESSORY;
+}
+
+export function saveAccessory(accessory: AccessoryId): void {
+  try {
+    window.localStorage.setItem(ACCESSORY_KEY, accessory);
+  } catch {
+    // Ignore storage unavailability
+  }
+}
+
+/**
+ * Resolves the active accessory when switching companions:
+ * - If the newly selected companion has a signature defaultAccessory (e.g. Capybara -> tangerine),
+ *   automatically equip it so the UI state stays honest and matches the preview.
+ * - If switching away from a companion whose signature defaultAccessory was equipped,
+ *   clear back to 'none' unless the user had chosen a different hat.
+ */
+export function resolveAccessoryForCoatChange(
+  nextCoat: CoatId,
+  currentAccessory: AccessoryId,
+  prevCoat?: CoatId
+): AccessoryId {
+  const nextDefault = getCoatStyle(nextCoat).defaultAccessory;
+  if (nextDefault && nextDefault !== 'none') {
+    return nextDefault;
+  }
+  if (prevCoat && prevCoat !== nextCoat) {
+    const prevDefault = getCoatStyle(prevCoat).defaultAccessory;
+    if (prevDefault && currentAccessory === prevDefault) {
+      return DEFAULT_ACCESSORY;
+    }
+  }
+  return currentAccessory;
+}
+
 export function loadSoundEnabled(): boolean {
   try {
     const raw = window.localStorage.getItem(SOUND_KEY);
@@ -155,6 +204,10 @@ export function getCoatStyles(): CoatStyle[] {
   return ORDERED_COATS.map((id) => getCoatStyle(id));
 }
 
+export function getAccessoryStyles(): AccessoryStyle[] {
+  return ORDERED_ACCESSORIES.map((id) => getAccessoryStyle(id));
+}
+
 export function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -187,7 +240,8 @@ export function sizeCanvasHiDPI(
 
 export function wireAudioToController(
   controller: CatControllerInstance,
-  audio: CatAudioEngine
+  audio: CatAudioEngine,
+  getCoat?: () => CoatId
 ): () => void {
   const unsubs: Array<() => void> = [];
 
@@ -199,7 +253,8 @@ export function wireAudioToController(
 
   unsubs.push(
     controller.on('meow', ({ loud }) => {
-      audio.playMeow(loud);
+      const soundKind = getCoatStyle(getCoat?.()).soundKind;
+      audio.playCry(soundKind, loud);
     })
   );
 

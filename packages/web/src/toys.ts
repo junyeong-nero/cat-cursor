@@ -175,12 +175,11 @@ export function createPlaygroundToys(options: PlaygroundToysOptions): Playground
   const sprinkleCatnip = (): void => {
     catnipCount += 1;
     audio.unlock();
-    audio.playMeow(0.95);
     tossYarn(yarn.x, yarn.y);
     emitSparkles(yarn.x, yarn.y, 24, ['#46b884', '#e9b53a', '#050505', '#f6f6f3']);
     zoomiesTimer = 2.6;
     zoomiesAngle = Math.random() * Math.PI * 2;
-    controller.meow(0.9);
+    controller.meow(0.95);
     controller.trigger('run');
     onStatusToast?.('Catnip zoomies!');
     const counterEl = workspaceEl.querySelector<HTMLElement>('[data-catnip-count]');
@@ -379,7 +378,7 @@ export function createPlaygroundToys(options: PlaygroundToysOptions): Playground
           <li><span>Tumble roll</span><kbd>Scroll</kbd></li>
           <li><span>Happy purr spin</span><kbd>Pet</kbd></li>
           <li><span>Dizzy spin &amp; fall</span><kbd>Shake</kbd></li>
-          <li><span>Meow / Coats / Bones</span><span><kbd>Space</kbd> <kbd>1–6</kbd> <kbd>B</kbd></span></li>
+          <li><span>Cry / Friends / Hats / Bones</span><span><kbd>Space</kbd> <kbd>C</kbd> <kbd>H</kbd> <kbd>B</kbd></span></li>
         </ul>
         <textarea class="notes-scratch" aria-label="Purr scratchpad">Dear human, please toss the yarn ball and don't forget the catnip folder.</textarea>
       `;

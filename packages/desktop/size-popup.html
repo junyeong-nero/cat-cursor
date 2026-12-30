@@ -7,7 +7,7 @@
       content="default-src 'self'; style-src 'unsafe-inline'; script-src 'self'"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Cat Size</title>
+    <title>Companion Studio</title>
     <style>
       * {
         box-sizing: border-box;
@@ -16,6 +16,7 @@
         user-select: none;
         -webkit-user-select: none;
       }
+
       html,
       body {
         width: 100%;
@@ -23,51 +24,340 @@
         overflow: hidden;
         background: transparent;
         font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+        color: #121210;
+        -webkit-font-smoothing: antialiased;
       }
-      .card {
+
+      .studio-card {
         width: 100%;
         height: 100%;
-        padding: 14px 16px;
-        border-radius: 16px;
-        background: rgba(246, 246, 243, 0.96);
-        border: 1px solid rgba(5, 5, 5, 0.14);
-        box-shadow: 0 10px 28px rgba(5, 5, 5, 0.2);
+        border-radius: 18px;
+        background: rgba(248, 247, 243, 0.97);
+        border: 1px solid rgba(15, 15, 14, 0.14);
+        box-shadow: 0 14px 36px rgba(10, 10, 10, 0.22);
         display: flex;
         flex-direction: column;
-        justify-content: space-between;
-        color: #050505;
+        overflow: hidden;
       }
-      .top {
+
+      /* ── Header ── */
+      .studio-header {
         display: flex;
         align-items: center;
-        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 14px 10px;
+        border-bottom: 1px solid rgba(15, 15, 14, 0.08);
+        flex-shrink: 0;
       }
-      .title {
-        font-size: 13px;
-        font-weight: 700;
-        letter-spacing: -0.01em;
+
+      .hero-btn {
+        position: relative;
+        width: 72px;
+        height: 72px;
+        flex-shrink: 0;
+        border-radius: 16px;
+        border: 1.5px solid rgba(15, 15, 14, 0.1);
+        background: radial-gradient(circle at 50% 62%, #ffffff 0%, #f1eee5 100%);
+        cursor: pointer;
+        padding: 0;
+        overflow: hidden;
+        transition: transform 130ms ease, border-color 130ms ease, box-shadow 130ms ease;
       }
-      .badge {
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 12px;
+
+      .hero-btn:hover {
+        transform: scale(1.03);
+        border-color: rgba(233, 181, 58, 0.85);
+        box-shadow: 0 4px 12px rgba(233, 181, 58, 0.22);
+      }
+
+      .hero-btn:active {
+        transform: scale(0.96);
+      }
+
+      #studio-hero-canvas {
+        display: block;
+        width: 72px;
+        height: 72px;
+      }
+
+      .hero-meta {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+
+      .hero-title-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .hero-name {
+        font-size: 15px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        color: #121210;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .hat-pill {
+        display: inline-flex;
+        align-items: center;
+        font-size: 10px;
         font-weight: 700;
-        padding: 2px 8px;
+        padding: 2px 7px;
         border-radius: 999px;
         background: rgba(233, 181, 58, 0.28);
-        color: #050505;
+        color: #4f3905;
+        white-space: nowrap;
+        flex-shrink: 0;
       }
-      .slider-wrap {
+
+      .hat-pill[hidden] {
+        display: none;
+      }
+
+      .hero-tagline {
+        font-size: 11.5px;
+        line-height: 1.32;
+        color: #5e5d57;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+
+      .hero-hint {
+        font-size: 10px;
+        font-weight: 600;
+        color: #8c8a82;
+      }
+
+      .btn-done {
+        align-self: flex-start;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        border: none;
+        border-radius: 999px;
+        background: #121210;
+        color: #f8f7f3;
+        font-family: inherit;
+        font-size: 11px;
+        font-weight: 700;
+        padding: 5px 10px;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: background-color 120ms ease, transform 100ms ease;
+      }
+
+      .btn-done:hover {
+        background: #2e2e2a;
+      }
+
+      .btn-done:active {
+        transform: scale(0.96);
+      }
+
+      /* ── Category Tabs ── */
+      .tabs-wrap {
+        padding: 9px 14px 6px;
+        flex-shrink: 0;
+      }
+
+      .tabs {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 4px;
+        padding: 3px;
+        border-radius: 12px;
+        background: rgba(15, 15, 14, 0.065);
+      }
+
+      .tab-btn {
+        border: none;
+        border-radius: 9px;
+        background: transparent;
+        color: #575650;
+        font-family: inherit;
+        font-size: 11.5px;
+        font-weight: 700;
+        padding: 6px 6px;
+        cursor: pointer;
+        transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+      }
+
+      .tab-btn:hover {
+        color: #121210;
+      }
+
+      .tab-btn.is-active {
+        background: #ffffff;
+        color: #121210;
+        box-shadow: 0 1px 4px rgba(10, 10, 10, 0.1);
+      }
+
+      /* ── Visual Preview Grid ── */
+      .grid-scroll {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 4px 14px 10px;
+        scrollbar-width: thin;
+        scrollbar-color: rgba(15, 15, 14, 0.2) transparent;
+      }
+
+      .grid-scroll::-webkit-scrollbar {
+        width: 6px;
+      }
+
+      .grid-scroll::-webkit-scrollbar-track {
+        background: transparent;
+      }
+
+      .grid-scroll::-webkit-scrollbar-thumb {
+        background: rgba(15, 15, 14, 0.18);
+        border-radius: 999px;
+      }
+
+      .studio-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      .studio-tile {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        padding: 5px 6px 7px;
+        border-radius: 13px;
+        border: 1.5px solid rgba(15, 15, 14, 0.08);
+        background: rgba(255, 255, 255, 0.78);
+        cursor: pointer;
+        font-family: inherit;
+        color: #121210;
+        transition: transform 110ms ease, border-color 120ms ease, background-color 120ms ease,
+          box-shadow 120ms ease;
+      }
+
+      .studio-tile:hover {
+        background: #ffffff;
+        border-color: rgba(15, 15, 14, 0.22);
+        transform: translateY(-1px);
+      }
+
+      .studio-tile:active {
+        transform: scale(0.97);
+      }
+
+      .studio-tile.is-active {
+        background: #ffffff;
+        border-color: #121210;
+        box-shadow: 0 0 0 2px rgba(233, 181, 58, 0.45), 0 4px 10px rgba(10, 10, 10, 0.07);
+      }
+
+      .studio-tile.is-active::after {
+        content: '';
+        position: absolute;
+        top: 6px;
+        right: 6px;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #e9b53a;
+        border: 1.5px solid #121210;
+      }
+
+      .tile-canvas {
+        display: block;
+        width: 84px;
+        height: 60px;
+      }
+
+      .tile-label {
+        width: 100%;
+        text-align: center;
+        font-size: 11px;
+        font-weight: 700;
+        line-height: 1.2;
+        color: #1c1c19;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      /* ── Bottom Controls Footer ── */
+      .studio-footer {
+        flex-shrink: 0;
+        padding: 10px 14px 12px;
+        border-top: 1px solid rgba(15, 15, 14, 0.09);
+        background: rgba(242, 240, 234, 0.72);
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .control-row {
         display: flex;
         align-items: center;
         gap: 8px;
-        margin: 6px 0;
       }
-      .tick {
-        font-size: 10px;
+
+      .control-label {
+        width: 38px;
+        font-size: 11px;
         font-weight: 700;
-        color: #6b6b66;
+        color: #4c4b46;
+        flex-shrink: 0;
       }
-      #size-range {
+
+      .sound-toggle {
+        width: 38px;
+        height: 24px;
+        flex-shrink: 0;
+        border: 1px solid rgba(15, 15, 14, 0.12);
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.85);
+        color: #121210;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
+      }
+
+      .sound-toggle:hover {
+        background: #ffffff;
+        border-color: rgba(15, 15, 14, 0.25);
+      }
+
+      .sound-toggle.is-muted {
+        background: rgba(15, 15, 14, 0.07);
+        color: #828078;
+      }
+
+      .sound-toggle #icon-sound-off {
+        display: none;
+      }
+
+      .sound-toggle.is-muted #icon-sound-on {
+        display: none;
+      }
+
+      .sound-toggle.is-muted #icon-sound-off {
+        display: block;
+      }
+
+      .seekbar {
         -webkit-appearance: none;
         appearance: none;
         flex: 1;
@@ -77,69 +367,224 @@
           to right,
           #e9b53a 0%,
           #e9b53a var(--pct, 22.5%),
-          rgba(5, 5, 5, 0.14) var(--pct, 22.5%),
-          rgba(5, 5, 5, 0.14) 100%
+          rgba(15, 15, 14, 0.14) var(--pct, 22.5%),
+          rgba(15, 15, 14, 0.14) 100%
         );
         outline: none;
         cursor: pointer;
       }
-      #size-range::-webkit-slider-thumb {
+
+      .seekbar.is-muted {
+        background: linear-gradient(
+          to right,
+          #aba9a1 0%,
+          #aba9a1 var(--pct, 45%),
+          rgba(15, 15, 14, 0.12) var(--pct, 45%),
+          rgba(15, 15, 14, 0.12) 100%
+        );
+      }
+
+      .seekbar::-webkit-slider-thumb {
         -webkit-appearance: none;
         appearance: none;
-        width: 16px;
-        height: 16px;
+        width: 15px;
+        height: 15px;
         border-radius: 50%;
-        background: #050505;
-        border: 2.5px solid #f6f6f3;
-        box-shadow: 0 1px 4px rgba(5, 5, 5, 0.3);
+        background: #121210;
+        border: 2.5px solid #f8f7f3;
+        box-shadow: 0 1px 4px rgba(10, 10, 10, 0.3);
       }
-      .actions {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-      }
-      button {
-        border: none;
-        font-family: inherit;
-        font-size: 11.5px;
+
+      .readout {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
         font-weight: 700;
-        padding: 5px 11px;
+        min-width: 44px;
+        text-align: center;
+        padding: 2px 6px;
         border-radius: 999px;
+        background: rgba(233, 181, 58, 0.24);
+        color: #121210;
+        flex-shrink: 0;
+      }
+
+      .readout.is-muted {
+        background: rgba(15, 15, 14, 0.08);
+        color: #77756e;
+      }
+
+      .btn-mini {
+        border: none;
+        border-radius: 999px;
+        background: rgba(15, 15, 14, 0.08);
+        color: #363632;
+        font-family: inherit;
+        font-size: 10.5px;
+        font-weight: 700;
+        padding: 3px 8px;
         cursor: pointer;
-        transition: background-color 120ms ease;
+        flex-shrink: 0;
+        transition: background-color 110ms ease;
       }
-      .btn-ghost {
-        background: rgba(5, 5, 5, 0.07);
-        color: #2b2b28;
+
+      .btn-mini:hover {
+        background: rgba(15, 15, 14, 0.15);
       }
-      .btn-ghost:hover {
-        background: rgba(5, 5, 5, 0.13);
+
+      .quick-actions {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 6px;
+        padding-top: 2px;
       }
-      .btn-done {
-        background: #050505;
-        color: #f6f6f3;
+
+      .action-btn {
+        border: 1px solid rgba(15, 15, 14, 0.1);
+        border-radius: 10px;
+        background: rgba(255, 255, 255, 0.86);
+        color: #1a1a17;
+        font-family: inherit;
+        font-size: 11px;
+        font-weight: 700;
+        padding: 6px 4px;
+        cursor: pointer;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        transition: background-color 110ms ease, border-color 110ms ease, transform 90ms ease;
       }
-      .btn-done:hover {
-        background: #282825;
+
+      .action-btn:hover {
+        background: #ffffff;
+        border-color: rgba(15, 15, 14, 0.24);
+      }
+
+      .action-btn:active {
+        transform: scale(0.96);
+      }
+
+      .action-btn.is-accent {
+        background: rgba(233, 181, 58, 0.28);
+        border-color: rgba(185, 134, 16, 0.45);
+        color: #3d2b03;
+      }
+
+      .action-btn.is-accent:hover {
+        background: rgba(233, 181, 58, 0.42);
+      }
+
+      .action-btn.is-paused {
+        background: #121210;
+        border-color: #121210;
+        color: #f8f7f3;
       }
     </style>
   </head>
   <body>
-    <div class="card">
-      <div class="top">
-        <span class="title">Cat Size</span>
-        <span class="badge" id="size-badge">0.95×</span>
+    <div class="studio-card">
+      <header class="studio-header">
+        <button
+          type="button"
+          class="hero-btn"
+          id="btn-hero-preview"
+          title="Click to say hi!"
+          aria-label="Preview current companion and say hi"
+        >
+          <canvas id="studio-hero-canvas" width="72" height="72"></canvas>
+        </button>
+
+        <div class="hero-meta">
+          <div class="hero-title-row">
+            <span class="hero-name" id="studio-name">Black Cat</span>
+            <span class="hat-pill" id="studio-hat-pill" hidden></span>
+          </div>
+          <p class="hero-tagline" id="studio-tagline">Your desktop companion</p>
+          <span class="hero-hint" id="studio-hint">Click preview to say hi!</span>
+        </div>
+
+        <button type="button" class="btn-done" id="btn-done" aria-label="Close Companion Studio">
+          <span>Done</span>
+          <span aria-hidden="true">×</span>
+        </button>
+      </header>
+
+      <div class="tabs-wrap">
+        <div class="tabs" role="tablist" aria-label="Companion categories">
+          <button type="button" class="tab-btn is-active" id="tab-cat" role="tab" aria-selected="true" data-tab="cat">
+            Cats (9)
+          </button>
+          <button type="button" class="tab-btn" id="tab-friend" role="tab" aria-selected="false" data-tab="friend">
+            Friends (7)
+          </button>
+          <button type="button" class="tab-btn" id="tab-hat" role="tab" aria-selected="false" data-tab="hat">
+            Hats (7)
+          </button>
+        </div>
       </div>
-      <div class="slider-wrap">
-        <span class="tick">0.5×</span>
-        <input id="size-range" type="range" min="0.5" max="2.5" step="0.05" value="0.95" aria-label="Cat size" />
-        <span class="tick">2.5×</span>
-      </div>
-      <div class="actions">
-        <button type="button" class="btn-ghost" id="btn-reset">Reset (0.95×)</button>
-        <button type="button" class="btn-done" id="btn-done">Done</button>
-      </div>
+
+      <main class="grid-scroll">
+        <div class="studio-grid" id="studio-grid" role="tabpanel"></div>
+      </main>
+
+      <footer class="studio-footer">
+        <div class="control-row">
+          <span class="control-label">Size</span>
+          <input
+            id="size-range"
+            class="seekbar"
+            type="range"
+            min="0.5"
+            max="2.5"
+            step="0.05"
+            value="0.95"
+            aria-label="Companion size"
+            title="Double-click to reset to 0.95×"
+          />
+          <span class="readout" id="size-badge">0.95×</span>
+          <button type="button" class="btn-mini" id="btn-reset-size" title="Reset size to 0.95×">
+            Reset
+          </button>
+        </div>
+
+        <div class="control-row">
+          <button
+            type="button"
+            class="sound-toggle"
+            id="btn-sound-toggle"
+            aria-label="Toggle sound effects"
+            title="Toggle sound effects"
+          >
+            <svg id="icon-sound-on" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+            </svg>
+            <svg id="icon-sound-off" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <line x1="23" y1="9" x2="17" y2="15"></line>
+              <line x1="17" y1="9" x2="23" y2="15"></line>
+            </svg>
+          </button>
+          <input
+            id="volume-range"
+            class="seekbar"
+            type="range"
+            min="0"
+            max="100"
+            step="1"
+            value="45"
+            aria-label="Sound volume"
+          />
+          <span class="readout" id="volume-badge">45%</span>
+        </div>
+
+        <div class="quick-actions">
+          <button type="button" class="action-btn" id="btn-pause">Pause</button>
+          <button type="button" class="action-btn is-accent" id="btn-cry">Say Hi!</button>
+          <button type="button" class="action-btn" id="btn-purr">Purr 360°</button>
+          <button type="button" class="action-btn" id="btn-roll">Roll</button>
+        </div>
+      </footer>
     </div>
     <script type="module" src="/src/size-popup.ts"></script>
   </body>

@@ -17,7 +17,7 @@ vi.mock('electron', () => ({
   },
 }));
 
-import { COAT_IDS, DEFAULT_SETTINGS, sanitizeSettings } from '../src/settings';
+import { ACCESSORY_IDS, COAT_IDS, DEFAULT_SETTINGS, sanitizeSettings } from '../src/settings';
 import { parseHelperLine } from '../src/native-hook';
 
 describe('sanitizeSettings', () => {
@@ -58,7 +58,27 @@ describe('sanitizeSettings', () => {
     expect(sanitizeSettings({ volume: 'loud' }).volume).toBe(DEFAULT_SETTINGS.volume);
   });
 
-  it('accepts all valid coats and falls back to default on invalid coats', () => {
+  it('accepts all 16 valid coats and falls back to default on invalid coats', () => {
+    const expectedCoats = [
+      'black',
+      'orange',
+      'tuxedo',
+      'calico',
+      'siamese',
+      'white',
+      'greyTabby',
+      'british',
+      'ghost',
+      'capybara',
+      'shiba',
+      'corgi',
+      'panda',
+      'bunny',
+      'duck',
+      'redPanda',
+    ];
+    expect(COAT_IDS).toEqual(expectedCoats);
+
     for (const coat of COAT_IDS) {
       expect(sanitizeSettings({ coat }).coat).toBe(coat);
     }
@@ -69,9 +89,34 @@ describe('sanitizeSettings', () => {
     expect(sanitizeSettings({ coat: null }).coat).toBe(DEFAULT_SETTINGS.coat);
   });
 
+  it('accepts all 7 valid accessories and falls back to none on invalid accessories', () => {
+    const expectedAccessories = [
+      'none',
+      'tangerine',
+      'frogHat',
+      'ribbon',
+      'bread',
+      'crown',
+      'sprout',
+    ];
+    expect(ACCESSORY_IDS).toEqual(expectedAccessories);
+    expect(DEFAULT_SETTINGS.accessory).toBe('none');
+
+    for (const accessory of ACCESSORY_IDS) {
+      expect(sanitizeSettings({ accessory }).accessory).toBe(accessory);
+    }
+
+    expect(sanitizeSettings({ accessory: 'wizardHat' }).accessory).toBe('none');
+    expect(sanitizeSettings({ accessory: '' }).accessory).toBe('none');
+    expect(sanitizeSettings({ accessory: 42 }).accessory).toBe('none');
+    expect(sanitizeSettings({ accessory: null }).accessory).toBe('none');
+    expect(sanitizeSettings({ accessory: {} }).accessory).toBe('none');
+  });
+
   it('preserves valid fields in partial patches and falls back for wrong types', () => {
     const partial = sanitizeSettings({
-      coat: 'calico',
+      coat: 'capybara',
+      accessory: 'tangerine',
       scale: 1.25,
       paused: true,
       showHotspotDot: true,
@@ -81,7 +126,8 @@ describe('sanitizeSettings', () => {
 
     expect(partial).toEqual({
       ...DEFAULT_SETTINGS,
-      coat: 'calico',
+      coat: 'capybara',
+      accessory: 'tangerine',
       scale: 1.25,
       paused: true,
       showHotspotDot: true,

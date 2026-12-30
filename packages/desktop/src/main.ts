@@ -13,6 +13,7 @@ import {
 } from 'electron';
 import {
   IPC_CHANNELS,
+  type AccessoryId,
   type ClipName,
   type CoatId,
   type DesktopSettings,
@@ -26,14 +27,56 @@ import {
 } from './native-hook';
 import { COAT_IDS, loadSettings, sanitizeSettings, saveSettings, updateSettings } from './settings';
 
-const COAT_OPTIONS: ReadonlyArray<{ id: CoatId; label: string }> = [
-  { id: 'black', label: 'Black' },
-  { id: 'orange', label: 'Orange Tabby' },
-  { id: 'tuxedo', label: 'Tuxedo' },
-  { id: 'calico', label: 'Calico' },
-  { id: 'siamese', label: 'Siamese' },
-  { id: 'white', label: 'White' },
+const STUDIO_POPUP_WIDTH = 424;
+const STUDIO_POPUP_HEIGHT = 540;
+
+const COAT_OPTIONS: ReadonlyArray<{ id: CoatId; label: string; category: 'cat' | 'friend' }> = [
+  { id: 'black', label: 'Black Cat', category: 'cat' },
+  { id: 'orange', label: 'Orange Tabby', category: 'cat' },
+  { id: 'tuxedo', label: 'Tuxedo', category: 'cat' },
+  { id: 'calico', label: 'Calico', category: 'cat' },
+  { id: 'siamese', label: 'Siamese', category: 'cat' },
+  { id: 'white', label: 'Odd-Eye White', category: 'cat' },
+  { id: 'greyTabby', label: 'Grey Tabby', category: 'cat' },
+  { id: 'british', label: 'British Shorthair', category: 'cat' },
+  { id: 'ghost', label: 'Ghost Cat', category: 'cat' },
+  { id: 'capybara', label: 'Capybara', category: 'friend' },
+  { id: 'shiba', label: 'Shiba Inu', category: 'friend' },
+  { id: 'corgi', label: 'Corgi', category: 'friend' },
+  { id: 'panda', label: 'Giant Panda', category: 'friend' },
+  { id: 'bunny', label: 'Lop Bunny', category: 'friend' },
+  { id: 'duck', label: 'Yellow Duck', category: 'friend' },
+  { id: 'redPanda', label: 'Red Panda', category: 'friend' },
 ];
+
+const ACCESSORY_OPTIONS: ReadonlyArray<{ id: AccessoryId; label: string }> = [
+  { id: 'none', label: 'None' },
+  { id: 'tangerine', label: 'Tangerine' },
+  { id: 'frogHat', label: 'Frog Hat' },
+  { id: 'ribbon', label: 'Pink Ribbon' },
+  { id: 'bread', label: 'Toast Collar' },
+  { id: 'crown', label: 'Golden Crown' },
+  { id: 'sprout', label: 'Leaf Sprout' },
+];
+
+const VALID_CLIPS: ReadonlySet<ClipName> = new Set<ClipName>([
+  'idle',
+  'walk',
+  'run',
+  'sit',
+  'loading',
+  'lieDown',
+  'sleep',
+  'wake',
+  'pawLeft',
+  'pawRight',
+  'pawBoth',
+  'spinFall',
+  'purr360',
+  'stretch',
+  'meow',
+  'roll',
+]);
 
 const SIZE_OPTIONS: ReadonlyArray<{ label: string; scale: number }> = [
   { label: 'Small (0.7×)', scale: 0.7 },
@@ -403,8 +446,8 @@ function createOverlayWindow(): BrowserWindow {
 }
 
 function positionSizePopup(win: BrowserWindow): void {
-  const popupW = 296;
-  const popupH = 128;
+  const popupW = STUDIO_POPUP_WIDTH;
+  const popupH = STUDIO_POPUP_HEIGHT;
   const cursor = screen.getCursorScreenPoint();
   const display = screen.getDisplayNearestPoint(cursor);
   const work = display.workArea;
@@ -439,8 +482,9 @@ function openSizePopup(): void {
   }
 
   const popup = new BrowserWindow({
-    width: 296,
-    height: 128,
+    title: 'Companion Studio',
+    width: STUDIO_POPUP_WIDTH,
+    height: STUDIO_POPUP_HEIGHT,
     frame: false,
     transparent: true,
     resizable: false,
@@ -495,16 +539,39 @@ function rebuildTrayMenu(): void {
     return;
   }
 
-  const coatMenu: MenuItemConstructorOptions[] = COAT_OPTIONS.map((option) => ({
+  const catCoatMenu: MenuItemConstructorOptions[] = COAT_OPTIONS.filter(
+    (option) => option.category === 'cat',
+  ).map((option) => ({
     label: option.label,
     type: 'radio',
     checked: settings.coat === option.id,
     click: () => applySettingsPatch({ coat: option.id }),
   }));
 
+  const friendCoatMenu: MenuItemConstructorOptions[] = COAT_OPTIONS.filter(
+    (option) => option.category === 'friend',
+  ).map((option) => ({
+    label: option.label,
+    type: 'radio',
+    checked: settings.coat === option.id,
+    click: () =>
+      applySettingsPatch(
+        option.id === 'capybara' && settings.accessory === 'none'
+          ? { coat: option.id, accessory: 'tangerine' }
+          : { coat: option.id },
+      ),
+  }));
+
+  const accessoryMenu: MenuItemConstructorOptions[] = ACCESSORY_OPTIONS.map((option) => ({
+    label: option.label,
+    type: 'radio',
+    checked: settings.accessory === option.id,
+    click: () => applySettingsPatch({ accessory: option.id }),
+  }));
+
   const sizeMenu: MenuItemConstructorOptions[] = [
     {
-      label: `Adjust Size Slider… (${settings.scale.toFixed(2)}×)`,
+      label: `Open Companion Studio… (${settings.scale.toFixed(2)}×)`,
       accelerator: 'CommandOrControl+Shift+S',
       click: () => openSizePopup(),
     },
@@ -532,14 +599,28 @@ function rebuildTrayMenu(): void {
 
   const template: MenuItemConstructorOptions[] = [
     {
-      label: settings.paused ? 'Resume Cat' : 'Pause Cat',
+      label: 'Customize Companion & Size…',
+      accelerator: 'CommandOrControl+Shift+K',
+      click: () => openSizePopup(),
+    },
+    { type: 'separator' },
+    {
+      label: settings.paused ? 'Resume Companion' : 'Pause Companion',
       accelerator: 'CommandOrControl+Shift+P',
       click: () => applySettingsPatch({ paused: !settings.paused }),
     },
     { type: 'separator' },
     {
-      label: 'Coat',
-      submenu: coatMenu,
+      label: 'Cats',
+      submenu: catCoatMenu,
+    },
+    {
+      label: 'Animal Friends',
+      submenu: friendCoatMenu,
+    },
+    {
+      label: 'Hat / Accessory',
+      submenu: accessoryMenu,
     },
     {
       label: `Size (${settings.scale.toFixed(2)}×)`,
@@ -617,6 +698,9 @@ function registerGlobalShortcuts(): void {
   globalShortcut.register('CommandOrControl+Shift+S', () => {
     openSizePopup();
   });
+  globalShortcut.register('CommandOrControl+Shift+K', () => {
+    openSizePopup();
+  });
 }
 
 function registerIpcHandlers(): void {
@@ -635,7 +719,35 @@ function registerIpcHandlers(): void {
     settings = payload.commit ? saveSettings(next) : next;
     sendToOverlay(IPC_CHANNELS.SETTINGS, settings);
     if (payload.commit) {
+      sendToSizePopup(IPC_CHANNELS.SETTINGS, settings);
       rebuildTrayMenu();
+    }
+  });
+  ipcMain.on(
+    IPC_CHANNELS.UPDATE_SETTINGS,
+    (_event, payload: { patch?: Partial<DesktopSettings>; commit?: boolean }) => {
+      if (!payload || !payload.patch || typeof payload.patch !== 'object') {
+        return;
+      }
+      const prevLogin = settings.launchAtLogin;
+      const shouldCommit = payload.commit !== false;
+      const next = sanitizeSettings({ ...settings, ...payload.patch });
+      settings = shouldCommit ? saveSettings(next) : next;
+
+      if (settings.launchAtLogin !== prevLogin) {
+        applyLoginItemSetting(settings.launchAtLogin);
+      }
+
+      sendToOverlay(IPC_CHANNELS.SETTINGS, settings);
+      if (shouldCommit) {
+        sendToSizePopup(IPC_CHANNELS.SETTINGS, settings);
+        rebuildTrayMenu();
+      }
+    },
+  );
+  ipcMain.on(IPC_CHANNELS.TRIGGER_TRICK, (_event, clip: unknown) => {
+    if (typeof clip === 'string' && VALID_CLIPS.has(clip as ClipName)) {
+      triggerTrick(clip as ClipName);
     }
   });
   ipcMain.on(IPC_CHANNELS.CLOSE_SIZE_POPUP, () => {

@@ -17,6 +17,8 @@ const IPC_CHANNELS = {
   TRICK: 'cat-desktop:trick',
   MEOW: 'cat-desktop:meow',
   SET_SCALE: 'cat-desktop:set-scale',
+  UPDATE_SETTINGS: 'cat-desktop:update-settings',
+  TRIGGER_TRICK: 'cat-desktop:trigger-trick',
   CLOSE_SIZE_POPUP: 'cat-desktop:close-size-popup',
 } as const;
 
@@ -41,6 +43,12 @@ const bridge: CatDesktopBridge = {
   onMeow: (listener) => subscribe<number | undefined>(IPC_CHANNELS.MEOW, listener),
   setScale: (scale, commit = false) => {
     ipcRenderer.send(IPC_CHANNELS.SET_SCALE, { scale, commit });
+  },
+  updateSettings: (patch, commit = true) => {
+    ipcRenderer.send(IPC_CHANNELS.UPDATE_SETTINGS, { patch, commit });
+  },
+  triggerTrick: (clip) => {
+    ipcRenderer.send(IPC_CHANNELS.TRIGGER_TRICK, clip);
   },
   closeSizePopup: () => {
     ipcRenderer.send(IPC_CHANNELS.CLOSE_SIZE_POPUP);

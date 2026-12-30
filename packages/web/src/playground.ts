@@ -5,10 +5,11 @@ import {
   CLIPS,
   createCatAudio,
   createCatController,
-  createRestPose,
   drawCat,
+  getAccessoryStyle,
   getClipPose,
   getCoatStyle,
+  type AccessoryId,
   type ClipName,
   type CoatId,
 } from '@cat-cursor/engine';
@@ -23,8 +24,10 @@ import {
   soundOffSvg,
   soundOnSvg,
 } from './icons.js';
+import { createCompanionPicker, type CompanionPickerInstance } from './picker.js';
 import {
   ALL_CLIPS,
+  ORDERED_ACCESSORIES,
   ORDERED_COATS,
   SIZE_SCALE_MAX,
   SIZE_SCALE_MIN,
@@ -33,11 +36,14 @@ import {
   isEditableElement,
   isFinePointer,
   isInteractiveTarget,
+  loadSavedAccessory,
   loadSavedCoat,
   loadSavedSizeScale,
   loadSavedVolume,
   loadSoundEnabled,
   prefersReducedMotion,
+  resolveAccessoryForCoatChange,
+  saveAccessory,
   saveCoat,
   saveSizeScale,
   saveSoundEnabled,
@@ -100,10 +106,13 @@ function initPlayground(): void {
 
   let activeView: PlaygroundView = 'play';
   let activeCoat: CoatId = loadSavedCoat();
+  let activeAccessory: AccessoryId = loadSavedAccessory();
   let sizeScale = loadSavedSizeScale();
   let soundEnabled = loadSoundEnabled();
   let soundVolume = loadSavedVolume();
   let playShowBones = false;
+  let pickerOpen = false;
+  let syncPlayCursorUi = (): void => {};
 
   // Hydrate header brand logo
   const brandEl = document.getElementById('pg-brand-logo');
@@ -126,6 +135,10 @@ function initPlayground(): void {
   const audio = createCatAudio();
   audio.setVolume(soundVolume);
   audio.setEnabled(soundEnabled);
+
+  const playActiveCry = (loudness: number): void => {
+    audio.playCry(getCoatStyle(activeCoat).soundKind, loudness);
+  };
 
   const unlockOnce = (): void => audio.unlock();
   window.addEventListener('pointerdown', unlockOnce, { once: true, passive: true });
@@ -163,7 +176,7 @@ function initPlayground(): void {
     saveSoundEnabled(soundEnabled);
     syncSoundUi();
     soundControlEl?.classList.toggle('is-vol-open');
-    if (soundEnabled) audio.playMeow(0.42);
+    if (soundEnabled) playActiveCry(0.42);
   });
 
   volInput?.addEventListener('input', () => {
@@ -185,73 +198,64 @@ function initPlayground(): void {
 
   syncSoundUi();
 
-  // ===================== 6-COAT LIVE CAT HEAD PICKER =====================
-  const coatPickerEl = document.getElementById('pg-coat-picker');
-  const coatButtons = new Map<CoatId, { btn: HTMLButtonElement; canvas: HTMLCanvasElement }>();
-
-  const drawCoatHeadThumb = (canvas: HTMLCanvasElement, coat: CoatId, phase = 0): void => {
-    const ctx = sizeCanvasHiDPI(canvas, 34, 34);
-    if (!ctx) return;
-    ctx.clearRect(0, 0, 34, 34);
-
-    const pose = createRestPose();
-    pose.root.yaw = 0.14 * Math.sin(phase);
-    pose.head.yaw = 0.12 * Math.sin(phase * 1.1);
-    pose.head.pitch = -0.06;
-    pose.eyes.open = 1;
-    pose.eyes.lookY = -0.05;
-    // Frame the head & ears snugly inside the 34x34 circle
-    drawCat(ctx, pose, {
-      x: 17,
-      y: 41,
-      scale: baseScale * 0.56,
-      coat,
-      shadow: false,
-      outline: true,
-      rim: true,
-      fx: false,
-    });
-  };
+  // ===================== VISUAL COMPANION & WARDROBE PICKER =====================
+  let picker: CompanionPickerInstance | null = null;
 
   const applyCoat = (coat: CoatId, announce = false): void => {
+    const prevCoat = activeCoat;
+    const nextAccessory = resolveAccessoryForCoatChange(coat, activeAccessory, prevCoat);
     activeCoat = coat;
     saveCoat(coat);
-    for (const [id, entry] of coatButtons) {
-      const selected = id === coat;
-      entry.btn.classList.toggle('is-active', selected);
-      entry.btn.setAttribute('aria-checked', String(selected));
+    if (nextAccessory !== activeAccessory) {
+      activeAccessory = nextAccessory;
+      saveAccessory(activeAccessory);
     }
+    picker?.setState(activeCoat, activeAccessory);
     redrawDockThumbnails();
     if (activeView === 'sheet') {
       scheduleStripRender();
     }
     if (announce) {
-      showToast(`Coat: ${getCoatStyle(coat).label}`);
+      const style = getCoatStyle(coat);
+      const hatSuffix =
+        activeAccessory !== 'none' ? ` · ${getAccessoryStyle(activeAccessory).label}` : '';
+      showToast(`${style.label}${hatSuffix}`);
     }
   };
 
-  if (coatPickerEl) {
-    for (let i = 0; i < ORDERED_COATS.length; i++) {
-      const coatId = ORDERED_COATS[i];
-      const style = getCoatStyle(coatId);
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'coat-avatar-btn';
-      btn.setAttribute('role', 'radio');
-      btn.setAttribute('aria-label', `${style.label} coat (key ${i + 1})`);
-      btn.title = `${style.label} (${i + 1})`;
-
-      const canvas = document.createElement('canvas');
-      btn.appendChild(canvas);
-      btn.addEventListener('click', () => {
-        audio.unlock();
-        applyCoat(coatId, true);
-      });
-
-      coatPickerEl.appendChild(btn);
-      coatButtons.set(coatId, { btn, canvas });
-      drawCoatHeadThumb(canvas, coatId, i * 0.6);
+  const applyAccessory = (accessory: AccessoryId, announce = false): void => {
+    activeAccessory = accessory;
+    saveAccessory(accessory);
+    picker?.setState(activeCoat, activeAccessory);
+    redrawDockThumbnails();
+    if (activeView === 'sheet') {
+      scheduleStripRender();
     }
+    if (announce) {
+      const acc = getAccessoryStyle(accessory);
+      showToast(accessory === 'none' ? 'Hat removed' : `Hat: ${acc.label}`);
+    }
+  };
+
+  const pickerMount = document.getElementById('pg-companion-picker-mount');
+  if (pickerMount) {
+    picker = createCompanionPicker({
+      mount: pickerMount,
+      initialCoat: activeCoat,
+      initialAccessory: activeAccessory,
+      onSelectCoat: (coat) => {
+        audio.unlock();
+        applyCoat(coat, true);
+      },
+      onSelectAccessory: (acc) => {
+        audio.unlock();
+        applyAccessory(acc, true);
+      },
+      onOpenChange: (isOpen) => {
+        pickerOpen = isOpen;
+        syncPlayCursorUi();
+      },
+    });
   }
 
   // ===================== PLAY VIEW: LIVE CURSOR + TOYS + 12-ACTION DOCK =====================
@@ -293,7 +297,7 @@ function initPlayground(): void {
   syncPgSizeUi();
   let detachPlayController: (() => void) | null = null;
   const syncPlayControllerAttachment = (): void => {
-    const shouldAttach = activeView === 'play';
+    const shouldAttach = activeView === 'play' && !pickerOpen;
     if (shouldAttach && !detachPlayController) {
       detachPlayController = playController.attach(window);
     } else if (!shouldAttach && detachPlayController) {
@@ -303,7 +307,7 @@ function initPlayground(): void {
       audio.stopPurr();
     }
   };
-  const unwirePlayAudio = wireAudioToController(playController, audio);
+  const unwirePlayAudio = wireAudioToController(playController, audio, () => activeCoat);
 
   const toys = createPlaygroundToys({
     workspaceEl: playViewEl,
@@ -337,6 +341,7 @@ function initPlayground(): void {
       y: 35,
       scale: baseScale * 0.46,
       coat: activeCoat,
+      accessory: activeAccessory,
       shadow: false,
       outline: true,
       rim: true,
@@ -410,10 +415,14 @@ function initPlayground(): void {
   let overInteractive = false;
 
   const syncPlayCursorClass = (): void => {
-    const liveActive = activeView === 'play' && finePointer && pointerInside;
+    const liveActive = activeView === 'play' && finePointer && pointerInside && !pickerOpen;
     document.documentElement.classList.toggle('live', liveActive);
-    cursorCanvas.classList.toggle('is-hidden', activeView !== 'play');
-    cursorDot.classList.toggle('is-visible', activeView === 'play' && pointerInside);
+    cursorCanvas.classList.toggle('is-hidden', activeView !== 'play' || pickerOpen);
+    cursorDot.classList.toggle('is-visible', activeView === 'play' && pointerInside && !pickerOpen);
+  };
+  syncPlayCursorUi = (): void => {
+    syncPlayControllerAttachment();
+    syncPlayCursorClass();
   };
 
   window.addEventListener(
@@ -725,6 +734,7 @@ function initPlayground(): void {
         y: 48,
         scale: baseScale * 0.58,
         coat: activeCoat,
+        accessory: activeAccessory,
         shadow: true,
         outline: true,
         rim: true,
@@ -804,7 +814,7 @@ function initPlayground(): void {
           audio.unlock();
           if (item.clip === 'meow') {
             sqController.meow(0.85);
-            audio.playMeow(0.85);
+            playActiveCry(0.85);
           } else {
             sqController.trigger(item.clip);
             if (item.clip === 'purr360') audio.playPurr(1.8);
@@ -977,8 +987,8 @@ function initPlayground(): void {
   window.addEventListener('keydown', (e) => {
     if (isEditableElement(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
 
-    // 1-6 switch coats everywhere
-    if (e.key >= '1' && e.key <= '6') {
+    // 1-9 quick switch companions everywhere
+    if (e.key >= '1' && e.key <= '9') {
       const idx = Number(e.key) - 1;
       const coat = ORDERED_COATS[idx];
       if (coat) {
@@ -1001,13 +1011,23 @@ function initPlayground(): void {
         e.preventDefault();
         audio.unlock();
         sqController.meow(0.9);
-        audio.playMeow(0.9);
+        playActiveCry(0.9);
       }
       return;
     }
 
     const key = e.key.toLowerCase();
-    if (key === 'b') {
+    if (key === 'c') {
+      audio.unlock();
+      const idx = ORDERED_COATS.indexOf(activeCoat);
+      const next = ORDERED_COATS[(idx + 1) % ORDERED_COATS.length];
+      applyCoat(next, true);
+    } else if (key === 'h') {
+      audio.unlock();
+      const idx = ORDERED_ACCESSORIES.indexOf(activeAccessory);
+      const next = ORDERED_ACCESSORIES[(idx + 1) % ORDERED_ACCESSORIES.length];
+      applyAccessory(next, true);
+    } else if (key === 'b') {
       if (activeView === 'play') {
         playShowBones = !playShowBones;
         showToast(playShowBones ? 'Bones overlay on' : 'Bones overlay off');
@@ -1037,7 +1057,6 @@ function initPlayground(): void {
   // ===================== MAIN RENDER LOOP =====================
   let lastTime = performance.now();
   let dockAnimClock = 0;
-  let headBobClock = 0;
   let rafId = 0;
 
   const renderPlayView = (dt: number, now: number): void => {
@@ -1054,6 +1073,7 @@ function initPlayground(): void {
         y: snap.y,
         scale: snap.scale,
         coat: activeCoat,
+        accessory: activeAccessory,
         shadow: true,
         outline: true,
         rim: true,
@@ -1118,6 +1138,7 @@ function initPlayground(): void {
       y: cy,
       scale,
       coat: activeCoat,
+      accessory: activeAccessory,
       shadow: true,
       outline: true,
       rim: true,
@@ -1165,6 +1186,7 @@ function initPlayground(): void {
         y: snap.y,
         scale: snap.scale,
         coat: activeCoat,
+        accessory: activeAccessory,
         shadow: true,
         outline: true,
         rim: true,
@@ -1205,6 +1227,7 @@ function initPlayground(): void {
           y: y0 + cellH * 0.76,
           scale: tileScale,
           coat: activeCoat,
+          accessory: activeAccessory,
           shadow: true,
           outline: true,
           rim: true,
@@ -1253,6 +1276,7 @@ function initPlayground(): void {
         y: cy,
         scale: baseScale * (rect.width / 190),
         coat: activeCoat,
+        accessory: activeAccessory,
         shadow: sqMechShadow,
         outline: sqMechOutline,
         rim: sqMechRim,
@@ -1278,13 +1302,6 @@ function initPlayground(): void {
     const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
     lastTime = now;
 
-    // Gentle live breathing/head turn on the active coat avatar button
-    headBobClock += dt;
-    const activeCoatEntry = coatButtons.get(activeCoat);
-    if (activeCoatEntry && !reducedMotion) {
-      drawCoatHeadThumb(activeCoatEntry.canvas, activeCoat, headBobClock * 2.2);
-    }
-
     if (activeView === 'play') {
       renderPlayView(dt, now);
     } else {
@@ -1304,6 +1321,7 @@ function initPlayground(): void {
 
   window.addEventListener('beforeunload', () => {
     window.cancelAnimationFrame(rafId);
+    picker?.destroy();
     toys.destroy();
     detachPlayController?.();
     detachPlayController = null;

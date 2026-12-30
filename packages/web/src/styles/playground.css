@@ -156,48 +156,10 @@
   color: var(--ink-muted);
 }
 
-/* 6-Coat live mini cat head picker */
-.coat-picker {
+/* Visual Companion & Wardrobe Picker mount */
+#pg-companion-picker-mount {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 5px;
-  border-radius: var(--radius-pill);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-xs);
-}
-
-.coat-avatar-btn {
-  position: relative;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  background: var(--bg);
-  border: 1.5px solid transparent;
-  overflow: hidden;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
-}
-
-.coat-avatar-btn:hover {
-  transform: scale(1.08);
-  border-color: var(--border-strong);
-}
-
-.coat-avatar-btn.is-active {
-  background: var(--amber-soft);
-  border-color: var(--ink);
-  box-shadow: 0 0 0 2px var(--amber);
-}
-
-.coat-avatar-btn canvas {
-  width: 34px;
-  height: 34px;
-  display: block;
-  pointer-events: none;
 }
 
 /* Main workspace container */
@@ -1190,15 +1152,5 @@
 @media (max-width: 600px) {
   .play-hint-bar {
     display: none;
-  }
-
-  .coat-avatar-btn {
-    width: 28px;
-    height: 28px;
-  }
-
-  .coat-avatar-btn canvas {
-    width: 28px;
-    height: 28px;
   }
 }

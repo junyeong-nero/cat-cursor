@@ -1,13 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  ACCESSORIES,
+  ACCESSORY_LIST,
   COATS,
   COAT_LIST,
+  DEFAULT_ACCESSORY,
   DEFAULT_COAT,
   createCatAudio,
   createRestPose,
+  drawCat,
+  getAccessoryStyle,
   getCoatStyle,
   solveSkeleton,
 } from '../src/index.js';
+import type { SoundKind, SpeciesId } from '../src/index.js';
 import { buildCatSdf } from '../src/sdf.js';
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -220,20 +226,89 @@ describe('buildCatSdf', () => {
     expect(noOutlineScene.silhouetteLoops.length).toBeGreaterThan(0);
     expect(noOutlineScene.outlineLoops).toHaveLength(0);
   });
+
+  it('produces valid non-empty contours for all 8 species and extraCheeks mode', () => {
+    const skeleton = solveSkeleton(createRestPose());
+    const speciesList: SpeciesId[] = [
+      'cat',
+      'capybara',
+      'shiba',
+      'corgi',
+      'panda',
+      'bunny',
+      'duck',
+      'redPanda',
+    ];
+
+    for (const species of speciesList) {
+      const scene = buildCatSdf(skeleton, {
+        hiRes: true,
+        includeOutline: true,
+        species,
+      });
+
+      expect(scene.silhouetteLoops.length).toBeGreaterThan(0);
+      expect(scene.outlineLoops.length).toBeGreaterThan(0);
+      expect(Number.isFinite(scene.bounds.minX)).toBe(true);
+      expect(Number.isFinite(scene.bounds.maxX)).toBe(true);
+      expect(Number.isFinite(scene.bounds.minY)).toBe(true);
+      expect(Number.isFinite(scene.bounds.maxY)).toBe(true);
+      expect(scene.bounds.maxX).toBeGreaterThan(scene.bounds.minX);
+      expect(scene.bounds.maxY).toBeGreaterThan(scene.bounds.minY);
+
+      for (const loop of scene.silhouetteLoops) {
+        expect(loop.length).toBeGreaterThanOrEqual(3);
+        for (const pt of loop) {
+          expect(Number.isFinite(pt.x)).toBe(true);
+          expect(Number.isFinite(pt.y)).toBe(true);
+        }
+      }
+    }
+
+    // British Shorthair extraCheeks mode
+    const britishScene = buildCatSdf(skeleton, {
+      hiRes: true,
+      includeOutline: true,
+      species: 'cat',
+      extraCheeks: true,
+    });
+    expect(britishScene.silhouetteLoops.length).toBeGreaterThan(0);
+  });
 });
 
-describe('coats registry and getCoatStyle', () => {
-  it('defines 6 unique coats with valid hex colors and falls back to DEFAULT_COAT', () => {
-    expect(COAT_LIST).toHaveLength(6);
-    expect(Object.keys(COATS)).toHaveLength(6);
+describe('coats & accessories registries', () => {
+  it('defines all 16 unique coats (9 cats + 7 friends) with valid hex colors and falls back to DEFAULT_COAT', () => {
+    expect(COAT_LIST).toHaveLength(16);
+    expect(Object.keys(COATS)).toHaveLength(16);
 
     const ids = COAT_LIST.map((coat) => coat.id);
-    expect(new Set(ids).size).toBe(6);
+    expect(new Set(ids).size).toBe(16);
+
+    const cats = COAT_LIST.filter((c) => c.category === 'cat');
+    const friends = COAT_LIST.filter((c) => c.category === 'friend');
+    expect(cats).toHaveLength(9);
+    expect(friends).toHaveLength(7);
+
+    // Check key companion traits
+    expect(COATS.capybara.defaultAccessory).toBe('tangerine');
+    expect(COATS.capybara.relaxedEyes).toBe(true);
+    expect(COATS.ghost.opacity).toBeCloseTo(0.8, 2);
+    expect(COATS.ghost.floatAmp).toBeGreaterThan(0);
+    expect(COATS.ghost.cryWord).toBe('BOO!');
+    expect(COATS.duck.cryWord).toBe('QUACK!');
+    expect(COATS.shiba.cryWord).toBe('BORK!');
+    expect(COATS.corgi.cryWord).toBe('WOOF!');
+    expect(COATS.panda.cryWord).toBe('NOM!');
+    expect(COATS.bunny.cryWord).toBe('BOING!');
+    expect(COATS.redPanda.cryWord).toBe('SQUEAK!');
+    expect(COATS.capybara.cryWord).toBe('CHILL');
 
     for (const coat of COAT_LIST) {
       expect(COATS[coat.id]).toBe(coat);
       expect(getCoatStyle(coat.id)).toBe(coat);
       expect(coat.label.length).toBeGreaterThan(0);
+      expect(coat.tagline.length).toBeGreaterThan(0);
+      expect(coat.cryWord.length).toBeGreaterThan(0);
 
       for (const color of [
         coat.swatch,
@@ -256,6 +331,8 @@ describe('coats registry and getCoatStyle', () => {
         coat.patchColor,
         coat.secondaryPatchColor,
         coat.pointColor,
+        coat.beakColor,
+        coat.innerEarColor,
       ]) {
         if (optionalColor != null) {
           expect(optionalColor).toMatch(HEX_COLOR_RE);
@@ -275,6 +352,106 @@ describe('coats registry and getCoatStyle', () => {
     expect(getCoatStyle()).toBe(COATS[DEFAULT_COAT]);
     expect(getCoatStyle(undefined)).toBe(COATS[DEFAULT_COAT]);
     expect(getCoatStyle('nonexistent-coat')).toBe(COATS[DEFAULT_COAT]);
+  });
+
+  it('defines all 7 unique accessories and falls back to DEFAULT_ACCESSORY', () => {
+    expect(ACCESSORY_LIST).toHaveLength(7);
+    expect(Object.keys(ACCESSORIES)).toHaveLength(7);
+
+    const ids = ACCESSORY_LIST.map((acc) => acc.id);
+    expect(new Set(ids).size).toBe(7);
+    expect(ids).toEqual([
+      'none',
+      'tangerine',
+      'frogHat',
+      'ribbon',
+      'bread',
+      'crown',
+      'sprout',
+    ]);
+
+    for (const acc of ACCESSORY_LIST) {
+      expect(ACCESSORIES[acc.id]).toBe(acc);
+      expect(getAccessoryStyle(acc.id)).toBe(acc);
+      expect(acc.label.length).toBeGreaterThan(0);
+      expect(acc.description.length).toBeGreaterThan(0);
+    }
+
+    expect(getAccessoryStyle()).toBe(ACCESSORIES[DEFAULT_ACCESSORY]);
+    expect(getAccessoryStyle(undefined)).toBe(ACCESSORIES[DEFAULT_ACCESSORY]);
+    expect(getAccessoryStyle('nonexistent-hat')).toBe(ACCESSORIES[DEFAULT_ACCESSORY]);
+  });
+
+  it('renders all 16 companions and all 7 accessories via drawCat without errors', () => {
+    const gradientStub = { addColorStop() {} };
+    const ctxStub = {
+      globalAlpha: 1,
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      lineCap: 'butt',
+      lineJoin: 'miter',
+      font: '',
+      textAlign: 'left',
+      textBaseline: 'alphabetic',
+      save() {},
+      restore() {},
+      translate() {},
+      scale() {},
+      rotate() {},
+      transform() {},
+      beginPath() {},
+      closePath() {},
+      moveTo() {},
+      lineTo() {},
+      quadraticCurveTo() {},
+      bezierCurveTo() {},
+      arc() {},
+      ellipse() {},
+      fillRect() {},
+      fill() {},
+      stroke() {},
+      clip() {},
+      fillText() {},
+      strokeText() {},
+      createRadialGradient() {
+        return gradientStub;
+      },
+      createLinearGradient() {
+        return gradientStub;
+      },
+    } as unknown as CanvasRenderingContext2D;
+
+    const pose = createRestPose();
+    pose.fx.meow = 0.85;
+    pose.fx.loud = 0.9;
+    pose.mouth.open = 0.7;
+    pose.fx.blush = 0.8;
+
+    for (const coat of COAT_LIST) {
+      const skel = drawCat(ctxStub, pose, {
+        x: 120,
+        y: 120,
+        scale: 1,
+        coat: coat.id,
+        viewBounds: [0, 0, 240, 240],
+      });
+      expect(skel).not.toBeNull();
+    }
+
+    // Exercise explicit accessory overrides (including 'none' on capybara and all 7 accessories)
+    pose.mouth.open = 0;
+    pose.mouth.blep = 0.9;
+    for (const acc of ACCESSORY_LIST) {
+      const skel = drawCat(ctxStub, pose, {
+        x: 120,
+        y: 120,
+        scale: 1,
+        coat: 'capybara',
+        accessory: acc.id,
+      });
+      expect(skel).not.toBeNull();
+    }
   });
 });
 
@@ -406,5 +583,42 @@ describe('createCatAudio with mocked AudioContext', () => {
     audio.playMeow(1.0);
     audio.playStep(1.0);
     expect(stats.oscillatorsCreated).toBe(oscAfterDispose);
+  });
+
+  it('synthesizes all 7 species SoundKinds via playCry() and playMeow() cleanly', () => {
+    const stats: MockAudioStats = {
+      ctorCalls: 0,
+      oscillatorsCreated: 0,
+      bufferSourcesCreated: 0,
+      resumeCalls: 0,
+      closeCalls: 0,
+      lastInstance: null,
+    };
+    g.AudioContext = createMockAudioContextClass('running', stats);
+
+    const audio = createCatAudio();
+    audio.unlock();
+
+    const soundKinds: SoundKind[] = [
+      'meow',
+      'ghost',
+      'bark',
+      'quack',
+      'squeak',
+      'grunt',
+      'boing',
+    ];
+
+    for (const kind of soundKinds) {
+      const beforeOsc = stats.oscillatorsCreated;
+      expect(() => audio.playCry(kind, 0.8)).not.toThrow();
+      expect(stats.oscillatorsCreated).toBeGreaterThan(beforeOsc);
+
+      const beforeMeowDelegation = stats.oscillatorsCreated;
+      expect(() => audio.playMeow(0.7, kind)).not.toThrow();
+      expect(stats.oscillatorsCreated).toBeGreaterThan(beforeMeowDelegation);
+    }
+
+    audio.dispose();
   });
 });

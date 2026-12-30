@@ -149,6 +149,12 @@ export function arrowRightSvg(size = 15): string {
   </svg>`;
 }
 
+export function chevronDownSvg(size = 14): string {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <path d="M4.2 6.2L8 10L11.8 6.2" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>`;
+}
+
 export function fileTextSvg(size = 44): string {
   return `<svg width="${size}" height="${size}" viewBox="0 0 48 48" fill="none" aria-hidden="true">
     <path d="M11 6.5C11 5.1 12.1 4 13.5 4H29L37.5 12.5V41.5C37.5 42.9 36.4 44 35 44H13.5C12.1 44 11 42.9 11 41.5V6.5Z" fill="#f6f6f3" stroke="#050505" stroke-width="2" stroke-linejoin="round"/>
