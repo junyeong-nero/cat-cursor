@@ -17,7 +17,7 @@ import type { DesktopSettings } from './ipc-types';
 
 type StudioTab = 'cat' | 'friend' | 'hat';
 
-const MIN_SCALE = 0.5;
+const MIN_SCALE = 0.25;
 const MAX_SCALE = 2.5;
 const DEFAULT_SCALE = 0.95;
 const PREVIEW_HEADING = -Math.PI / 4; // Crisp 3/4 SW view
@@ -34,6 +34,7 @@ const DEFAULT_STUDIO_SETTINGS: DesktopSettings = {
   soundEnabled: true,
   volume: 0.45,
   paused: false,
+  hideInFullscreen: true,
   showHotspotDot: false,
   debugBones: false,
   launchAtLogin: false,

@@ -8,6 +8,8 @@ import type {
   SolvedEar,
   SolvedLeg,
   SolvedSkeleton,
+  SpeciesId,
+  SpeciesRig,
   Vec3,
 } from './types.js';
 import {
@@ -19,9 +21,11 @@ import {
   lerp,
   norm3,
   quadBezier3,
+  smoothstep,
   sub3,
   vec3,
 } from './math.js';
+import { DEFAULT_CAT_RIG, getSpeciesRig } from './rigs.js';
 
 export const CAT_DIMENSIONS = {
   skull: [29.2, 23.0, 23.6] as const,
@@ -275,12 +279,15 @@ function solveLeg(
   anchorRoll: number,
   side: 1 | -1,
   front: boolean,
-  transform: RootTransform
+  transform: RootTransform,
+  rig: SpeciesRig,
+  midZ: number,
+  standWeight: number
 ): SolvedLeg {
-  // Rotate shoulder/hip offset slightly with torso roll
-  const ox = side * (front ? 7.6 : 7.8);
-  const oy = front ? -6.2 : -4.5;
-  const oz = front ? 1.5 : -0.5;
+  const hipBase = front ? rig.frontHipOffset : rig.backHipOffset;
+  const ox = side * hipBase[0] * rig.hipWidthScale;
+  const oy = hipBase[1];
+  const oz = hipBase[2];
   const cr = Math.cos(anchorRoll);
   const sr = Math.sin(anchorRoll);
 
@@ -290,17 +297,31 @@ function solveLeg(
     z: anchorLocal.z + oz,
   };
 
-  // Offset target Y by paw radius so leg.y = 0 places paw pad cleanly on the floor
-  const pawPadOffset = 3.2;
+  const footOff = front ? rig.frontFootOffset : rig.backFootOffset;
+  // Bunny tucks dainty front paws gently near chest when standing/hopping,
+  // while keeping paw swats, stretches, and sleep/lieDown natural!
+  let footWeight = standWeight;
+  if (rig.limbMode === 'hopper' && front) {
+    const reachAmt = clamp(
+      smoothstep(22, 32, leg.z) + smoothstep(10, 20, leg.y),
+      0,
+      1
+    );
+    footWeight = standWeight * (1 - reachAmt);
+  }
+
+  const pawPadOffset = front
+    ? Math.max(2.0, rig.frontFootDims[1] * 0.88)
+    : Math.max(2.0, rig.backFootDims[1] * 0.88);
   const targetLocal: Vec3 = {
-    x: leg.x,
-    y: leg.y + pawPadOffset,
-    z: leg.z,
+    x: leg.x * rig.hipWidthScale + side * footOff[0] * footWeight,
+    y: leg.y + footOff[1] * footWeight + pawPadOffset,
+    z: midZ + (leg.z - midZ) * rig.spineLengthScale + footOff[2] * standWeight,
   };
 
   const hip = transform.point(hipLocal);
   const target = transform.point(targetLocal);
-  const floor = transform.point({ x: leg.x, y: 0, z: leg.z });
+  const floor = transform.point({ x: targetLocal.x, y: 0, z: targetLocal.z });
 
   // Front elbow bends backward (-Z); back haunch/knee bends forward (+Z)
   const poleDir = transform.dir(
@@ -309,8 +330,15 @@ function solveLeg(
       : { x: side * 0.22, y: 0.14, z: 1 }
   );
 
-  const upperLen = front ? CAT_DIMENSIONS.upper : CAT_DIMENSIONS.thigh;
-  const lowerLen = front ? CAT_DIMENSIONS.fore : CAT_DIMENSIONS.shin;
+  const legScale = front ? rig.frontLegScale : rig.backLegScale;
+  const upperLen = Math.max(
+    1.5,
+    (front ? CAT_DIMENSIONS.upper : CAT_DIMENSIONS.thigh) * legScale
+  );
+  const lowerLen = Math.max(
+    1.5,
+    (front ? CAT_DIMENSIONS.fore : CAT_DIMENSIONS.shin) * legScale
+  );
 
   const { knee, paw } = solveTwoBoneIK(hip, target, upperLen, lowerLen, poleDir);
 
@@ -327,12 +355,14 @@ function solveLeg(
   };
   const dir = len3(rawDir) > 1e-4 ? norm3(rawDir) : forward;
 
+  const footDims = front ? rig.frontFootDims : rig.backFootDims;
+  const footForwardShift = Math.max(1.2, footDims[2] * 0.35);
   const foot: Vec3 = {
-    x: paw.x + dir.x * 1.6 - up.x * 0.9,
-    y: paw.y + dir.y * 1.6 - up.y * 0.9,
-    z: paw.z + dir.z * 1.6 - up.z * 0.9,
+    x: paw.x + dir.x * footForwardShift - up.x * 0.9,
+    y: paw.y + dir.y * footForwardShift - up.y * 0.9,
+    z: paw.z + dir.z * footForwardShift - up.z * 0.9,
   };
-  const toeLen = 3.5 * (1 - 0.3 * Math.min(1, curl));
+  const toeLen = Math.max(2.2, footDims[2] * 0.78) * (1 - 0.3 * Math.min(1, curl));
   const toe: Vec3 = {
     x: foot.x + dir.x * toeLen,
     y: foot.y + dir.y * toeLen,
@@ -352,12 +382,51 @@ function solveLeg(
   };
 }
 
-export function solveSkeleton(pose: CatPoseData): SolvedSkeleton {
+export function solveSkeleton(
+  pose: CatPoseData,
+  rigOrSpecies?: SpeciesRig | SpeciesId
+): SolvedSkeleton {
+  const rig: SpeciesRig =
+    rigOrSpecies === undefined
+      ? DEFAULT_CAT_RIG
+      : typeof rigOrSpecies === 'string'
+        ? getSpeciesRig(rigOrSpecies)
+        : rigOrSpecies;
+
   const transform = createRootTransform(pose.root);
   const root = transform.point({ x: 0, y: 0, z: 0 });
 
-  const pelvisLocal: Vec3 = { x: pose.pelvis.x, y: pose.pelvis.y, z: pose.pelvis.z };
-  const chestLocal: Vec3 = { x: pose.chest.x, y: pose.chest.y, z: pose.chest.z };
+  // Standing-aware attenuation so sleep, lieDown, roll, spinFall stay grounded cleanly on all rigs
+  const avgTorsoY = (pose.pelvis.y + pose.chest.y) * 0.5;
+  const rollUpright = smoothstep(0.45, 0.95, Math.abs(Math.cos(pose.root.roll)));
+  const standWeight = smoothstep(10, 22, avgTorsoY) * rollUpright;
+
+  const midZ = (pose.pelvis.z + pose.chest.z) * 0.5;
+  const pelvisShiftY = (rig.bodyHeightOffset + rig.pelvisOffset[1]) * standWeight;
+  const chestShiftY = (rig.bodyHeightOffset + rig.chestOffset[1]) * standWeight;
+
+  const pelvisLocal: Vec3 = {
+    x: pose.pelvis.x + rig.pelvisOffset[0] * standWeight,
+    y:
+      pelvisShiftY < 0
+        ? Math.max(Math.min(pose.pelvis.y, 7.5), pose.pelvis.y + pelvisShiftY)
+        : pose.pelvis.y + pelvisShiftY,
+    z:
+      midZ +
+      (pose.pelvis.z - midZ) * rig.spineLengthScale +
+      rig.pelvisOffset[2] * standWeight,
+  };
+  const chestLocal: Vec3 = {
+    x: pose.chest.x + rig.chestOffset[0] * standWeight,
+    y:
+      chestShiftY < 0
+        ? Math.max(Math.min(pose.chest.y, 7.5), pose.chest.y + chestShiftY)
+        : pose.chest.y + chestShiftY,
+    z:
+      midZ +
+      (pose.chest.z - midZ) * rig.spineLengthScale +
+      rig.chestOffset[2] * standWeight,
+  };
 
   const pelvis = transform.point(pelvisLocal);
   const chest = transform.point(chestLocal);
@@ -369,8 +438,9 @@ export function solveSkeleton(pose: CatPoseData): SolvedSkeleton {
   // Uprightness: ~0 when horizontal, ~0.7-0.95 when sitting upright
   const upright = clamp((chestLocal.y - pelvisLocal.y) / spineLength, -1, 1);
 
-  // Back normal perpendicular to spine pointing dorsally out of the cat's back
+  // Back normal perpendicular to spine pointing dorsally out of the companion's back
   const bodyRight = transform.dir({ x: 1, y: 0, z: 0 });
+  const bodyFwd = transform.dir({ x: 0, y: 0, z: 1 });
   let backNormal = cross3(spineDir, bodyRight);
   if (len3(backNormal) < 1e-4) {
     backNormal = transform.dir({ x: 0, y: 1, z: 0 });
@@ -378,7 +448,7 @@ export function solveSkeleton(pose: CatPoseData): SolvedSkeleton {
     backNormal = norm3(backNormal);
   }
 
-  // Spine mid control point with subtle feline dorsal arch
+  // Spine mid control point with subtle dorsal arch
   const archAmount = 2.4 + clamp((28 - spineLength) * 0.25, -2.5, 5.5);
   const spineMid: Vec3 = {
     x: (pelvis.x + chest.x) * 0.5 + backNormal.x * archAmount,
@@ -387,19 +457,29 @@ export function solveSkeleton(pose: CatPoseData): SolvedSkeleton {
   };
   const spine = quadBezier3(pelvis, spineMid, chest, 0.5);
 
-  // Head pulled gently toward chest for compact cute proportions
-  const headPull = CAT_DIMENSIONS.headPull;
+  // Head pulled gently toward chest with species offset
+  const headPull = rig.headPull;
+  const rawHeadX = pose.head.x + rig.headOffset[0] * standWeight;
+  const rawHeadY =
+    pose.head.y + (rig.bodyHeightOffset + rig.headOffset[1]) * standWeight;
+  const rawHeadZ =
+    midZ +
+    (pose.head.z - midZ) * rig.spineLengthScale +
+    rig.headOffset[2] * standWeight;
+
   const headLocal: Vec3 = {
-    x: chestLocal.x + (pose.head.x - chestLocal.x) * headPull,
-    y: chestLocal.y + (pose.head.y - chestLocal.y) * headPull,
-    z: chestLocal.z + (pose.head.z - chestLocal.z) * headPull,
+    x: chestLocal.x + (rawHeadX - chestLocal.x) * headPull,
+    y: chestLocal.y + (rawHeadY - chestLocal.y) * headPull,
+    z: chestLocal.z + (rawHeadZ - chestLocal.z) * headPull,
   };
   const head = transform.point(headLocal);
 
+  // Duck gets a graceful curved S-neck control point
+  const neckLift = rig.id === 'duck' ? 4.4 : 2.2;
   const neckControl: Vec3 = {
-    x: (chest.x + head.x) * 0.5 + backNormal.x * 2.2,
-    y: (chest.y + head.y) * 0.5 + backNormal.y * 2.2,
-    z: (chest.z + head.z) * 0.5 + backNormal.z * 2.2,
+    x: (chest.x + head.x) * 0.5 + backNormal.x * neckLift,
+    y: (chest.y + head.y) * 0.5 + backNormal.y * neckLift,
+    z: (chest.z + head.z) * 0.5 + backNormal.z * neckLift,
   };
   const neck = quadBezier3(chest, neckControl, head, 0.5);
 
@@ -417,7 +497,7 @@ export function solveSkeleton(pose: CatPoseData): SolvedSkeleton {
     z: norm3(transform.dir(rotateRollPitchYaw(vec3(0, 0, 1), hsr, hcr, hsp, hcp, hsy, hcy))),
   };
 
-  const hs = CAT_DIMENSIONS.headScale;
+  const hs = rig.headScale;
   const headPoint = (x: number, y: number, z: number): Vec3 => ({
     x: head.x + (headAxes.x.x * x + headAxes.y.x * y + headAxes.z.x * z) * hs,
     y: head.y + (headAxes.x.y * x + headAxes.y.y * y + headAxes.z.y * z) * hs,
@@ -429,47 +509,116 @@ export function solveSkeleton(pose: CatPoseData): SolvedSkeleton {
   const earR = solveEar(pose.earR, 1, headPoint);
 
   // 4 IK Legs
-  const legFL = solveLeg(pose.legFL, chestLocal, pose.chest.roll, -1, true, transform);
-  const legFR = solveLeg(pose.legFR, chestLocal, pose.chest.roll, 1, true, transform);
-  const legBL = solveLeg(pose.legBL, pelvisLocal, pose.pelvis.roll, -1, false, transform);
-  const legBR = solveLeg(pose.legBR, pelvisLocal, pose.pelvis.roll, 1, false, transform);
+  const legFL = solveLeg(
+    pose.legFL,
+    chestLocal,
+    pose.chest.roll,
+    -1,
+    true,
+    transform,
+    rig,
+    midZ,
+    standWeight
+  );
+  const legFR = solveLeg(
+    pose.legFR,
+    chestLocal,
+    pose.chest.roll,
+    1,
+    true,
+    transform,
+    rig,
+    midZ,
+    standWeight
+  );
+  const legBL = solveLeg(
+    pose.legBL,
+    pelvisLocal,
+    pose.pelvis.roll,
+    -1,
+    false,
+    transform,
+    rig,
+    midZ,
+    standWeight
+  );
+  const legBR = solveLeg(
+    pose.legBR,
+    pelvisLocal,
+    pose.pelvis.roll,
+    1,
+    false,
+    transform,
+    rig,
+    midZ,
+    standWeight
+  );
 
-  // 12-segment 3D Tail FK with wave, curl, and ground-sliding collision
+  // 12-segment 3D Tail FK with wave, curl, camera-facing anti-trident sweep, and ground collision
   const segCount = CAT_DIMENSIONS.tailSegments;
-  const segLen = CAT_DIMENSIONS.tailLength / segCount;
+  const segLen =
+    (CAT_DIMENSIONS.tailLength * Math.max(0.08, rig.tailLengthScale)) / segCount;
   const tailRadius = (index: number): number => {
     const u = clamp(index / segCount, 0, 1);
-    return lerp(
+    const base = lerp(
       CAT_DIMENSIONS.tailRadiusStart,
       CAT_DIMENSIONS.tailRadiusEnd,
       Math.pow(u, 0.78)
     );
+    if (rig.tailStyle === 'wisp') {
+      // Tapering spectral wisp tail for Ghost Cat
+      return lerp(base * rig.tailThicknessScale, 1.35, Math.pow(u, 1.15));
+    }
+    return base * rig.tailThicknessScale;
   };
 
   const tailBaseLocal: Vec3 = {
-    x: pelvisLocal.x,
-    y: pelvisLocal.y + 2.2,
-    z: pelvisLocal.z - 8.2,
+    x: pelvisLocal.x + rig.tailBaseOffset[0],
+    y: pelvisLocal.y + rig.tailBaseOffset[1],
+    z: pelvisLocal.z + rig.tailBaseOffset[2],
   };
   const tail: Vec3[] = new Array(segCount + 1);
   tail[0] = transform.point(tailBaseLocal);
 
   const groundFactor = clamp(pose.tail.ground, 0, 1);
+
+  // Smooth lateral sweep when facing camera (heading ~ 0) so tails gracefully curl around the flank
+  // instead of spiking straight up between the ears like a 3rd ear / trident!
+  const cameraSweep = smoothstep(0.5, 0.92, bodyFwd.z);
+  const sweepDir = pose.tail.side < -0.05 ? -1 : 1;
+
   let pitchAcc = pose.tail.lift;
   let yawAcc = pose.tail.side;
+  let curlUpEff = pose.tail.curlUp;
+  let curlSideEff = pose.tail.curlSide;
+
+  if (rig.tailLowHorizontal) {
+    // Red Panda: massive plush bottle-brush tail sweeps low and horizontally behind the body
+    pitchAcc = clamp(pose.tail.lift * 0.22 - 0.1, -0.35, 0.14);
+    curlUpEff = clamp(pose.tail.curlUp * 0.18, -0.22, 0.2);
+    yawAcc = pose.tail.side + sweepDir * (0.28 + cameraSweep * 0.52);
+    curlSideEff = pose.tail.curlSide + sweepDir * (0.3 + cameraSweep * 0.44);
+  } else if (cameraSweep > 0.001 && pose.tail.lift > -0.25) {
+    pitchAcc = lerp(pitchAcc, Math.min(pitchAcc, 0.12), cameraSweep * 0.78);
+    curlUpEff = lerp(curlUpEff, Math.min(curlUpEff, 0.28), cameraSweep * 0.65);
+    yawAcc += sweepDir * cameraSweep * 0.88;
+    curlSideEff += sweepDir * cameraSweep * 0.68;
+  }
 
   for (let i = 1; i <= segCount; i++) {
     const u = i / segCount;
     // Progressive curl along tail length (stronger toward the graceful tip)
-    pitchAcc += (pose.tail.curlUp * (0.55 + 0.9 * u)) / segCount;
-    yawAcc += (pose.tail.curlSide * (0.55 + 0.9 * u)) / segCount;
+    pitchAcc += (curlUpEff * (0.55 + 0.9 * u)) / segCount;
+    yawAcc += (curlSideEff * (0.55 + 0.9 * u)) / segCount;
 
     const waveYaw =
       pose.tail.wave * Math.sin(pose.tail.phase - u * 4.4) * (0.35 + 0.85 * u);
     const wavePitch =
       pose.tail.wave * 0.22 * Math.cos(pose.tail.phase - u * 4.4) * u;
 
-    const totalPitch = pitchAcc + wavePitch;
+    const totalPitch = rig.tailLowHorizontal
+      ? clamp(pitchAcc + wavePitch * 0.4, -0.45, 0.24)
+      : pitchAcc + wavePitch;
     const totalYaw = yawAcc + waveYaw;
 
     // Base tail direction is backward (-Z), lifted upward (+Y) by pitch, swung laterally by yaw
@@ -511,6 +660,26 @@ export function solveSkeleton(pose: CatPoseData): SolvedSkeleton {
     tail[i] = { x: nx, y: ny, z: nz };
   }
 
+  // Hover lift for floating species (Ghost Cat genuinely bobs in idle, walk, run, sit)
+  const hoverPhase = pose.fx.phase !== 0 ? pose.fx.phase : pose.tail.phase;
+  const rawHover =
+    rig.hoverBase !== undefined || rig.hoverAmp !== undefined
+      ? (rig.hoverBase ?? 0) + Math.sin(hoverPhase * 2.0) * (rig.hoverAmp ?? 0)
+      : 0;
+  const hoverLift = Math.max(0, rawHover * standWeight);
+
+  // Wing flap angles derived from front-limb pose motion (used by Duck wings)
+  const wingFlapL = clamp(
+    pose.legFL.y * 0.045 + Math.max(0, pose.legFL.z - 17) * 0.032,
+    -0.35,
+    1.25
+  );
+  const wingFlapR = clamp(
+    pose.legFR.y * 0.045 + Math.max(0, pose.legFR.z - 17) * 0.032,
+    -0.35,
+    1.25
+  );
+
   return {
     root,
     pelvis,
@@ -536,6 +705,10 @@ export function solveSkeleton(pose: CatPoseData): SolvedSkeleton {
       tailRadius,
       headPoint,
       chestSphereIndex: 5,
+      rig,
+      hoverLift,
+      wingFlapL,
+      wingFlapR,
     },
   };
 }

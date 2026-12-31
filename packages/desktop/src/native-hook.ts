@@ -91,6 +91,16 @@ export function parseHelperLine(line: string): NativeInputEvent | null {
       }
       return null;
 
+    case 'fullscreen':
+      if (typeof obj.active === 'boolean') {
+        return {
+          type: 'fullscreen',
+          active: obj.active,
+          timestamp: now,
+        };
+      }
+      return null;
+
     default:
       return null;
   }

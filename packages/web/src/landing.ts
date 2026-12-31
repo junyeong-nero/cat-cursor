@@ -166,6 +166,7 @@ function initLanding(): void {
   let soundEnabled = loadSoundEnabled();
   let cursorPaused = false;
   let pickerOpen = false;
+  let fullscreenActive = Boolean(document.fullscreenElement);
 
   const audio = createCatAudio();
   audio.setVolume(loadSavedVolume());
@@ -462,7 +463,7 @@ function initLanding(): void {
   let detachController: (() => void) | null = null;
 
   const syncControllerAttachment = (): void => {
-    const shouldAttach = finePointer && !cursorPaused && !modalOpen && !pickerOpen;
+    const shouldAttach = finePointer && !cursorPaused && !modalOpen && !pickerOpen && !fullscreenActive;
     if (shouldAttach && !detachController) {
       detachController = controller.attach(window);
     } else if (!shouldAttach && detachController) {
@@ -474,11 +475,16 @@ function initLanding(): void {
   };
 
   const updateLiveClass = (): void => {
-    const active = finePointer && !cursorPaused && pointerInside && !modalOpen && !pickerOpen;
+    const active = finePointer && !cursorPaused && pointerInside && !modalOpen && !pickerOpen && !fullscreenActive;
     document.documentElement.classList.toggle('live', active);
     cursorCanvas?.classList.toggle('is-hidden', !active);
     cursorDot?.classList.toggle('is-visible', active);
   };
+
+  document.addEventListener('fullscreenchange', () => {
+    fullscreenActive = Boolean(document.fullscreenElement);
+    syncCursorState();
+  });
 
   syncCursorState = (): void => {
     syncControllerAttachment();
@@ -619,7 +625,7 @@ function initLanding(): void {
       }
     }
 
-    const heroMultiplier = clamp(0.76 + (sizeScale - 0.5) * 0.24, 0.72, 1.18);
+    const heroMultiplier = clamp(0.68 + (sizeScale - 0.25) * 0.22, 0.65, 1.2);
     const heroScale = baseScale * (Math.min(rect.width, rect.height) / 142) * heroMultiplier;
     drawCat(ctx, pose, {
       x: cx,
@@ -642,8 +648,15 @@ function initLanding(): void {
     const ctx = sizeCanvasHiDPI(cursorCanvas, w, h);
     if (!ctx) return;
 
+    if (cursorPaused || modalOpen || pickerOpen || !finePointer || !pointerInside) {
+      ctx.clearRect(0, 0, w, h);
+      return;
+    }
+    if (fullscreenActive) {
+      // Keep last drawn frame while CSS transitions #cursor-canvas opacity smoothly to 0.
+      return;
+    }
     ctx.clearRect(0, 0, w, h);
-    if (cursorPaused || modalOpen || pickerOpen || !finePointer || !pointerInside) return;
 
     const snap = controller.update(dt, now);
     drawCat(ctx, snap.pose, {

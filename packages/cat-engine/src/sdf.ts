@@ -4,6 +4,7 @@ import type {
   SolvedLeg,
   SolvedSkeleton,
   SpeciesId,
+  SpeciesRig,
   Vec2,
   Vec3,
 } from './types.js';
@@ -20,10 +21,12 @@ import {
   norm3,
   projectPoint,
   quadBezier3,
+  rotateAroundAxis,
   smoothstep,
   sub3,
 } from './math.js';
 import { CAT_DIMENSIONS } from './skeleton.js';
+import { DEFAULT_CAT_RIG, getSpeciesRig } from './rigs.js';
 
 export const PART_TORSO = 1 << 0;
 export const PART_HEAD = 1 << 1;
@@ -33,12 +36,16 @@ export const PART_LEG_FR = 1 << 4;
 export const PART_LEG_BL = 1 << 5;
 export const PART_LEG_BR = 1 << 6;
 export const PART_TAIL = 1 << 7;
+export const PART_BEAK = 1 << 8;
+export const PART_WING = 1 << 9;
+export const PART_SKIRT = 1 << 10;
 
 const GROUP_TORSO = 0;
 const GROUP_LIMBS = 1;
 const GROUP_HEAD = 2;
 const GROUP_EARS = 3;
 const GROUP_TAIL = 4;
+const GROUP_WINGS = 5;
 
 const NUM_DIRS = 48;
 const DIR_X = new Float32Array(NUM_DIRS);
@@ -98,6 +105,7 @@ let gridLimbs = new Float32Array(0);
 let gridHead = new Float32Array(0);
 let gridEars = new Float32Array(0);
 let gridTail = new Float32Array(0);
+let gridWings = new Float32Array(0);
 let gridCombined = new Float32Array(0);
 let gridSmooth = new Float32Array(0);
 let gridTemp = new Float32Array(0);
@@ -122,6 +130,7 @@ function ensureGridBuffers(size: number): void {
   gridHead = new Float32Array(nextCap);
   gridEars = new Float32Array(nextCap);
   gridTail = new Float32Array(nextCap);
+  gridWings = new Float32Array(nextCap);
   gridCombined = new Float32Array(nextCap);
   gridSmooth = new Float32Array(nextCap);
   gridTemp = new Float32Array(nextCap);
@@ -287,119 +296,136 @@ export interface SpeciesTailChain {
 
 export function getSpeciesTailChain(
   skeleton: SolvedSkeleton,
-  species: SpeciesId,
+  speciesOrRig: SpeciesId | SpeciesRig,
   hiRes = true
 ): SpeciesTailChain {
+  const rig: SpeciesRig =
+    typeof speciesOrRig === 'string'
+      ? getSpeciesRig(speciesOrRig)
+      : speciesOrRig;
   const { transform, tailRadius } = skeleton.internal;
   const tailPts = skeleton.tail;
   const nTail = tailPts.length;
   const points: Vec3[] = [];
   const radii: number[] = [];
 
-  if (species === 'capybara') {
-    const count = Math.min(2, nTail);
-    for (let i = 0; i < count; i++) {
-      points.push(tailPts[i]);
-      radii.push(tailRadius(i) * 0.78);
-    }
+  if (rig.tailStyle === 'none') {
     return { points, radii };
   }
 
-  if (species === 'corgi') {
-    points.push(tailPts[0]);
-    radii.push(6.2);
-    if (nTail > 1) {
-      points.push(lerp3(tailPts[0], tailPts[1], 0.35));
-      radii.push(5.2);
-    }
+  const bodyRight = transform.dir({ x: 1, y: 0, z: 0 });
+  const bodyUp = transform.dir({ x: 0, y: 1, z: 0 });
+  const bodyFwd = transform.dir({ x: 0, y: 0, z: 1 });
+
+  if (rig.tailStyle === 'pom') {
+    // Prominent external pure-white pom-pom cotton tail placed cleanly OUTSIDE the rump SDF
+    const inner: Vec3 = {
+      x: skeleton.pelvis.x - bodyFwd.x * 14.2 + bodyUp.x * 2.2,
+      y: skeleton.pelvis.y - bodyFwd.y * 14.2 + bodyUp.y * 2.2,
+      z: skeleton.pelvis.z - bodyFwd.z * 14.2 + bodyUp.z * 2.2,
+    };
+    const pom: Vec3 = {
+      x: skeleton.pelvis.x - bodyFwd.x * 19.2 + bodyUp.x * 2.6,
+      y: skeleton.pelvis.y - bodyFwd.y * 19.2 + bodyUp.y * 2.6,
+      z: skeleton.pelvis.z - bodyFwd.z * 19.2 + bodyUp.z * 2.6,
+    };
+    points.push(inner, pom);
+    radii.push(6.4, 10.2);
     return { points, radii };
   }
 
-  if (species === 'panda') {
-    points.push(tailPts[0]);
-    radii.push(6.8);
-    if (nTail > 1) {
-      points.push(lerp3(tailPts[0], tailPts[1], 0.32));
-      radii.push(6.2);
-    }
+  if (rig.tailStyle === 'stub') {
+    // Small round panda stub tail placed OUTSIDE the huge chubby rump sphere so it is clearly visible
+    const base: Vec3 = {
+      x: skeleton.pelvis.x - bodyFwd.x * 17.5 + bodyUp.x * 2.6,
+      y: skeleton.pelvis.y - bodyFwd.y * 17.5 + bodyUp.y * 2.6,
+      z: skeleton.pelvis.z - bodyFwd.z * 17.5 + bodyUp.z * 2.6,
+    };
+    const tip: Vec3 = {
+      x: skeleton.pelvis.x - bodyFwd.x * 22.0 + bodyUp.x * 3.0,
+      y: skeleton.pelvis.y - bodyFwd.y * 22.0 + bodyUp.y * 3.0,
+      z: skeleton.pelvis.z - bodyFwd.z * 22.0 + bodyUp.z * 3.0,
+    };
+    points.push(base, tip);
+    radii.push(6.2, 7.4);
     return { points, radii };
   }
 
-  if (species === 'bunny') {
-    points.push(tailPts[0]);
-    radii.push(7.4);
-    if (nTail > 1) {
-      points.push(lerp3(tailPts[0], tailPts[1], 0.48));
-      radii.push(9.8);
-    }
-    return { points, radii };
-  }
-
-  if (species === 'duck') {
-    const bodyUp = transform.dir({ x: 0, y: 1, z: 0 });
-    const bodyFwd = transform.dir({ x: 0, y: 0, z: 1 });
-    const duckRadii = [6.8, 5.4, 3.6, 1.9];
-    const base = tailPts[0];
+  if (rig.tailStyle === 'duck') {
+    // Upturned rubber-ducky tail feather protruding cleanly from the egg rump
+    const duckRadii = [7.2, 5.6, 3.8, 2.0];
     for (let i = 0; i < duckRadii.length; i++) {
       const u = i / (duckRadii.length - 1);
-      const backDist = u * 12.5;
-      const liftDist = u * u * 7.8 + u * 2.2;
+      const backDist = 11.5 + u * 13.5;
+      const liftDist = 2.0 + u * 3.4 + u * u * 9.2;
       points.push({
-        x: base.x - bodyFwd.x * backDist + bodyUp.x * liftDist,
-        y: base.y - bodyFwd.y * backDist + bodyUp.y * liftDist,
-        z: base.z - bodyFwd.z * backDist + bodyUp.z * liftDist,
+        x: skeleton.pelvis.x - bodyFwd.x * backDist + bodyUp.x * liftDist,
+        y: skeleton.pelvis.y - bodyFwd.y * backDist + bodyUp.y * liftDist,
+        z: skeleton.pelvis.z - bodyFwd.z * backDist + bodyUp.z * liftDist,
       });
       radii.push(duckRadii[i]);
     }
     return { points, radii };
   }
 
-  if (species === 'shiba') {
-    // Tightly curled donut tail arching upward and forward over the rump
-    const bodyRight = transform.dir({ x: 1, y: 0, z: 0 });
-    const bodyUp = transform.dir({ x: 0, y: 1, z: 0 });
-    const bodyFwd = transform.dir({ x: 0, y: 0, z: 1 });
+  if (rig.tailStyle === 'curl') {
+    // Big plush Shiba curled cinnamon-roll tail perched HIGH above the rump!
     const base = tailPts[0];
-
-    // Extract gentle lateral wag from solved tail mid-point
     const midDelta = sub3(tailPts[Math.min(6, nTail - 1)], base);
     const wagLateral = clamp(dot3(midDelta, bodyRight) * 0.22, -4.5, 4.5);
 
     const center: Vec3 = {
-      x: base.x + bodyUp.x * 11.2 + bodyFwd.x * 2.4 + bodyRight.x * (wagLateral * 0.4),
-      y: base.y + bodyUp.y * 11.2 + bodyFwd.y * 2.4 + bodyRight.y * (wagLateral * 0.4),
-      z: base.z + bodyUp.z * 11.2 + bodyFwd.z * 2.4 + bodyRight.z * (wagLateral * 0.4),
+      x:
+        skeleton.pelvis.x +
+        bodyUp.x * 19.5 -
+        bodyFwd.x * 8.2 +
+        bodyRight.x * (wagLateral * 0.35),
+      y:
+        skeleton.pelvis.y +
+        bodyUp.y * 19.5 -
+        bodyFwd.y * 8.2 +
+        bodyRight.y * (wagLateral * 0.35),
+      z:
+        skeleton.pelvis.z +
+        bodyUp.z * 19.5 -
+        bodyFwd.z * 8.2 +
+        bodyRight.z * (wagLateral * 0.35),
     };
-    const steps = hiRes ? 11 : 8;
-    const startAngle = -Math.PI * 0.56;
-    const endAngle = Math.PI * 1.18;
-    const ringR = 9.4;
+    const steps = hiRes ? 12 : 9;
+    const startAngle = -Math.PI * 0.58;
+    const endAngle = Math.PI * 1.24;
+    const ringR = 10.4;
 
     for (let i = 0; i < steps; i++) {
       const u = i / (steps - 1);
       const a = lerp(startAngle, endAngle, u);
-      const rCur = ringR * (1 - u * 0.22);
+      const rCur = ringR * (1 - u * 0.24);
       const fwdOff = -Math.cos(a) * rCur;
       const upOff = Math.sin(a) * rCur;
-      const sideOff = Math.sin(u * Math.PI) * (1.8 + wagLateral * 0.55);
+      const sideOff = Math.sin(u * Math.PI) * (2.4 + wagLateral * 0.55);
 
       points.push({
         x: center.x + bodyFwd.x * fwdOff + bodyUp.x * upOff + bodyRight.x * sideOff,
         y: center.y + bodyFwd.y * fwdOff + bodyUp.y * upOff + bodyRight.y * sideOff,
         z: center.z + bodyFwd.z * fwdOff + bodyUp.z * upOff + bodyRight.z * sideOff,
       });
-      radii.push(lerp(6.4, 4.1, u * 0.85));
+      radii.push(lerp(7.2, 5.0, u * 0.85));
     }
     return { points, radii };
   }
 
-  // Full tail for 'cat' and 'redPanda' (redPanda is 1.55x extra thick & fluffy!)
-  const isRedPanda = species === 'redPanda';
+  // Full tail for 'cat', 'wisp' (ghost), and 'fluffy' (redPanda)
+  const isFluffy = rig.tailStyle === 'fluffy';
+  const skelRigScale = skeleton.internal.rig.tailThicknessScale || 1;
+  const targetScale = rig.tailThicknessScale || 1;
+  // Normalize in case buildCatSdf was called with a different species than solveSkeleton
+  const thicknessAdjust = targetScale / skelRigScale;
+
   const radiusFor = (idx: number): number => {
-    const baseR = tailRadius(idx);
-    if (!isRedPanda) return baseR;
+    const baseR = tailRadius(idx) * thicknessAdjust;
+    if (!isFluffy) return baseR;
     const u = clamp(idx / Math.max(1, nTail - 1), 0, 1);
-    const bushBoost = 1.55 + Math.sin(u * Math.PI) * 0.14;
+    const bushBoost = 1.0 + Math.sin(u * Math.PI) * 0.16;
     return baseR * bushBoost;
   };
 
@@ -426,23 +452,35 @@ export function getBunnyEarSpine(
   skeleton: SolvedSkeleton
 ): Vec3[] {
   const { x: hx, y: hy, z: hz } = skeleton.headAxes;
-  const axisVec = sub3(ear.tip, ear.base);
-  const hs = CAT_DIMENSIONS.headScale;
+  const hs = skeleton.internal.rig.headScale;
+  const rawAxis = sub3(ear.tip, ear.base);
+  const rawLen = Math.max(1, len3(rawAxis));
+
+  // Damp extreme ear pitch/splay so bunny ears stay lush & never scissor-kink in Side Run
+  const pitchComp = clamp(dot3(rawAxis, hz) / rawLen, -0.32, 0.24);
+  const splayComp = clamp(dot3(rawAxis, hx) / rawLen, -0.45, 0.45);
+  const upComp = Math.max(0.75, dot3(rawAxis, hy) / rawLen);
+  const cleanDir = norm3({
+    x: hx.x * (splayComp * 0.65 + side * 0.14) + hy.x * upComp + hz.x * (pitchComp * 0.65),
+    y: hx.y * (splayComp * 0.65 + side * 0.14) + hy.y * upComp + hz.y * (pitchComp * 0.65),
+    z: hx.z * (splayComp * 0.65 + side * 0.14) + hy.z * upComp + hz.z * (pitchComp * 0.65),
+  });
+
+  const earSpan = 26.5 * 1.72 * hs;
   const tList = [0.0, 0.22, 0.46, 0.68, 0.86, 1.0];
   const pts: Vec3[] = [];
 
   for (let i = 0; i < tList.length; i++) {
     const t = tList[i];
-    // 1.75x taller than cat ears with gentle outward splay and adorable soft floppy tip
-    const tall = t * 1.75;
-    const splay = side * (t * 6.8 + t * t * 3.2) * hs;
-    const flopFwd = t > 0.6 ? Math.pow((t - 0.6) / 0.4, 1.7) * 5.2 * hs : 0;
-    const flopDrop = t > 0.72 ? Math.pow((t - 0.72) / 0.28, 1.8) * 3.6 * hs : 0;
+    const along = t * earSpan;
+    const splay = side * (t * 5.8 + t * t * 2.4) * hs;
+    const flopFwd = t > 0.58 ? Math.pow((t - 0.58) / 0.42, 1.65) * 4.8 * hs : 0;
+    const flopDrop = t > 0.7 ? Math.pow((t - 0.7) / 0.3, 1.75) * 3.4 * hs : 0;
 
     pts.push({
-      x: ear.base.x + axisVec.x * tall + hx.x * splay + hz.x * flopFwd - hy.x * flopDrop,
-      y: ear.base.y + axisVec.y * tall + hx.y * splay + hz.y * flopFwd - hy.y * flopDrop,
-      z: ear.base.z + axisVec.z * tall + hx.z * splay + hz.z * flopFwd - hy.z * flopDrop,
+      x: ear.base.x + cleanDir.x * along + hx.x * splay + hz.x * flopFwd - hy.x * flopDrop,
+      y: ear.base.y + cleanDir.y * along + hx.y * splay + hz.y * flopFwd - hy.y * flopDrop,
+      z: ear.base.z + cleanDir.z * along + hx.z * splay + hz.z * flopFwd - hy.z * flopDrop,
     });
   }
   return pts;
@@ -451,34 +489,54 @@ export function getBunnyEarSpine(
 export function getDuckWingTransforms(skeleton: SolvedSkeleton): Array<{
   side: -1 | 1;
   center: Vec3;
+  tipCenter: Vec3;
   right: Vec3;
   up: Vec3;
   fwd: Vec3;
+  flap: number;
 }> {
-  const { transform, spineMid } = skeleton.internal;
+  const { transform, spineMid, wingFlapL, wingFlapR } = skeleton.internal;
   const bodyRight = transform.dir({ x: 1, y: 0, z: 0 });
   const bodyUp = transform.dir({ x: 0, y: 1, z: 0 });
   const bodyFwd = transform.dir({ x: 0, y: 0, z: 1 });
-  const midTorso = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.46);
+  const midTorso = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.48);
 
-  return ([-1, 1] as const).map((side) => ({
-    side,
-    center: {
-      x: midTorso.x + bodyRight.x * (side * 16.2) - bodyUp.x * 1.2 - bodyFwd.x * 2.2,
-      y: midTorso.y + bodyRight.y * (side * 16.2) - bodyUp.y * 1.2 - bodyFwd.y * 2.2,
-      z: midTorso.z + bodyRight.z * (side * 16.2) - bodyUp.z * 1.2 - bodyFwd.z * 2.2,
-    },
-    right: bodyRight,
-    up: bodyUp,
-    fwd: bodyFwd,
-  }));
+  return ([-1, 1] as const).map((side) => {
+    const flap = side < 0 ? wingFlapL : wingFlapR;
+    // Rotate wing outward/upward around bodyFwd axis during run/swat
+    const flapAngle = side * (0.22 + flap * 0.62);
+    const wRight = norm3(rotateAroundAxis(bodyRight, bodyFwd, flapAngle));
+    const wUp = norm3(rotateAroundAxis(bodyUp, bodyFwd, flapAngle));
+
+    const sideOut = 17.6 + Math.max(0, flap) * 3.0;
+    const liftUp = 0.2 + Math.max(0, flap) * 4.5;
+    const center: Vec3 = {
+      x: midTorso.x + bodyRight.x * (side * sideOut) + bodyUp.x * liftUp - bodyFwd.x * 1.8,
+      y: midTorso.y + bodyRight.y * (side * sideOut) + bodyUp.y * liftUp - bodyFwd.y * 1.8,
+      z: midTorso.z + bodyRight.z * (side * sideOut) + bodyUp.z * liftUp - bodyFwd.z * 1.8,
+    };
+    const tipCenter: Vec3 = {
+      x: center.x + wRight.x * (side * 4.2) - bodyFwd.x * 7.8 + wUp.x * 1.2,
+      y: center.y + wRight.y * (side * 4.2) - bodyFwd.y * 7.8 + wUp.y * 1.2,
+      z: center.z + wRight.z * (side * 4.2) - bodyFwd.z * 7.8 + wUp.z * 1.2,
+    };
+
+    return {
+      side,
+      center,
+      tipCenter,
+      right: wRight,
+      up: wUp,
+      fwd: bodyFwd,
+      flap,
+    };
+  });
 }
 
 function buildGeometry(
   skeleton: SolvedSkeleton,
   hiRes: boolean,
-  species: SpeciesId,
-  extraCheeks: boolean
+  rig: SpeciesRig
 ): {
   ellipsoids: ProjectedEllipsoid[];
   pairs: HullPair[];
@@ -512,23 +570,13 @@ function buildGeometry(
   };
 
   const { transform, spineMid, neckControl, headPoint } = skeleton.internal;
+  const bodyRight = transform.dir({ x: 1, y: 0, z: 0 });
+  const bodyUp = transform.dir({ x: 0, y: 1, z: 0 });
+  const bodyFwd = transform.dir({ x: 0, y: 0, z: 1 });
 
-  // 1. Torso: Species-tailored extra-chonky loaf body
+  // 1. Torso: Species-tailored volume from rig.spineRadii
   const spineT = [-0.1, 0.12, 0.34, 0.56, 0.78, 1.0];
-  let spineR: number[];
-  if (species === 'capybara') {
-    spineR = [16.8, 19.2, 20.0, 19.5, 18.0, 16.8];
-  } else if (species === 'corgi') {
-    spineR = [17.8, 19.4, 19.2, 18.4, 16.8, 15.6];
-  } else if (species === 'panda') {
-    spineR = [16.8, 19.4, 20.4, 19.8, 18.0, 16.6];
-  } else if (species === 'duck') {
-    spineR = [14.8, 17.8, 19.4, 19.2, 17.4, 15.4];
-  } else if (species === 'bunny') {
-    spineR = [16.4, 18.4, 18.8, 18.2, 16.6, 15.4];
-  } else {
-    spineR = [15.4, 17.8, 18.6, 18.2, 16.8, 15.6];
-  }
+  const spineR = rig.spineRadii;
 
   let prevIdx = -1;
   for (let i = 0; i < spineT.length; i++) {
@@ -546,97 +594,113 @@ function buildGeometry(
     prevIdx = idx;
   }
 
-  // Soft round chubby belly pouch hanging gently beneath mid-torso
-  const bodyRight = transform.dir({ x: 1, y: 0, z: 0 });
-  const bodyUp = transform.dir({ x: 0, y: 1, z: 0 });
-  const bodyFwd = transform.dir({ x: 0, y: 0, z: 1 });
+  // Soft round belly pouch beneath mid-torso
   const bellyBase = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.44);
+  const bellyMinY = rig.bodyHeightOffset < -3 ? 8.8 : 11.8;
   const bellyCenter: Vec3 = {
-    x: bellyBase.x - bodyUp.x * 4.2,
-    y: Math.max(12.5, bellyBase.y - bodyUp.y * 4.2),
-    z: bellyBase.z - bodyUp.z * 4.2,
+    x: bellyBase.x + bodyUp.x * rig.bellyOffsetY,
+    y: Math.max(bellyMinY, bellyBase.y + bodyUp.y * rig.bellyOffsetY),
+    z: bellyBase.z + bodyUp.z * rig.bellyOffsetY,
   };
-  const bellyDims: [number, number, number] =
-    species === 'capybara'
-      ? [19.6, 15.8, 20.0]
-      : species === 'panda'
-        ? [19.8, 16.0, 19.8]
-        : species === 'duck'
-          ? [19.0, 15.4, 19.6]
-          : [18.2, 14.6, 18.6];
   const bellyIdx = pushEllipsoid(
     bellyCenter,
     bodyRight,
     bodyUp,
     bodyFwd,
-    bellyDims[0],
-    bellyDims[1],
-    bellyDims[2],
+    rig.bellyDims[0],
+    rig.bellyDims[1],
+    rig.bellyDims[2],
     PART_TORSO,
     GROUP_TORSO
   );
   pairs.push({ a: bellyIdx, b: bellyIdx, group: GROUP_TORSO });
 
-  // Corgi super plump bread-loaf rump puff
-  if (species === 'corgi') {
-    const rumpCenter: Vec3 = {
-      x: skeleton.pelvis.x - bodyFwd.x * 5.8 + bodyUp.x * 1.2,
-      y: skeleton.pelvis.y - bodyFwd.y * 5.8 + bodyUp.y * 1.2,
-      z: skeleton.pelvis.z - bodyFwd.z * 5.8 + bodyUp.z * 1.2,
-    };
-    const rumpIdx = pushEllipsoid(
-      rumpCenter,
-      bodyRight,
-      bodyUp,
-      bodyFwd,
-      16.8,
-      15.2,
-      13.6,
-      PART_TORSO,
-      GROUP_TORSO
-    );
-    pairs.push({ a: rumpIdx, b: rumpIdx, group: GROUP_TORSO });
+  // Corgi bilateral plump peach/heart rump lobes
+  if (rig.rumpLobes) {
+    const { sideX, upY, backZ, dims } = rig.rumpLobes;
+    for (const side of [-1, 1] as const) {
+      const lobeCenter: Vec3 = {
+        x:
+          skeleton.pelvis.x +
+          bodyRight.x * (side * sideX) +
+          bodyUp.x * upY +
+          bodyFwd.x * backZ,
+        y:
+          skeleton.pelvis.y +
+          bodyRight.y * (side * sideX) +
+          bodyUp.y * upY +
+          bodyFwd.y * backZ,
+        z:
+          skeleton.pelvis.z +
+          bodyRight.z * (side * sideX) +
+          bodyUp.z * upY +
+          bodyFwd.z * backZ,
+      };
+      const lobeIdx = pushEllipsoid(
+        lobeCenter,
+        bodyRight,
+        bodyUp,
+        bodyFwd,
+        dims[0],
+        dims[1],
+        dims[2],
+        PART_TORSO,
+        GROUP_TORSO
+      );
+      pairs.push({ a: lobeIdx, b: lobeIdx, group: GROUP_TORSO });
+    }
   }
 
-  // Duck short chubby side wing ellipsoids tucked neatly on torso flanks
-  if (species === 'duck') {
+  // Duck distinct flapping side wings (PART_WING in GROUP_WINGS with tight smooth-min!)
+  if (rig.id === 'duck') {
     const wings = getDuckWingTransforms(skeleton);
     for (let i = 0; i < wings.length; i++) {
       const w = wings[i];
-      const wIdx = pushEllipsoid(
+      const wMain = pushEllipsoid(
         w.center,
         w.right,
         w.up,
         w.fwd,
         5.8,
-        9.4,
-        13.6,
-        PART_TORSO,
-        GROUP_TORSO
+        9.2,
+        13.2,
+        PART_WING,
+        GROUP_WINGS
       );
-      pairs.push({ a: wIdx, b: wIdx, group: GROUP_TORSO });
+      const wTip = pushEllipsoid(
+        w.tipCenter,
+        w.right,
+        w.up,
+        w.fwd,
+        3.6,
+        5.8,
+        7.4,
+        PART_WING,
+        GROUP_WINGS
+      );
+      pairs.push({ a: wMain, b: wTip, group: GROUP_WINGS });
     }
   }
 
+  // Neck chain connecting chest to head
   const neckT = [0.28, 0.56, 0.82];
-  const neckR =
-    species === 'capybara' ? [15.4, 14.6, 13.8] : [13.8, 12.8, 11.8];
   for (let i = 0; i < neckT.length; i++) {
     const pos = quadBezier3(skeleton.chest, neckControl, skeleton.head, neckT[i]);
-    const idx = pushSphere(pos, neckR[i], PART_TORSO, GROUP_TORSO);
+    const idx = pushSphere(pos, rig.neckRadii[i], PART_TORSO, GROUP_TORSO);
     pairs.push({ a: prevIdx, b: idx, group: GROUP_TORSO });
     prevIdx = idx;
   }
 
-  // 2. 4 IK Legs + Species-tuned Paw / Webbed Foot Ellipsoids (IK bone lengths unchanged)
-  const upAxis = bodyUp;
-  const legScale = species === 'panda' ? 1.12 : species === 'duck' ? 0.84 : 1.0;
+  // 2. Limbs by rig.limbMode
   const addLeg = (leg: SolvedLeg, partMask: number): void => {
-    const hipR = (leg.front ? 7.6 : 8.8) * legScale;
-    const midUpR = (leg.front ? 6.4 : 7.2) * legScale;
-    const kneeR = (leg.front ? 5.5 : 6.0) * legScale;
-    const midLowR = (leg.front ? 5.0 : 5.3) * legScale;
-    const pawR = 4.8 * legScale;
+    const thick = leg.front ? rig.frontLegThickness : rig.backLegThickness;
+    const footDims = leg.front ? rig.frontFootDims : rig.backFootDims;
+
+    const hipR = (leg.front ? 7.6 : 8.8) * thick;
+    const midUpR = (leg.front ? 6.4 : 7.2) * thick;
+    const kneeR = (leg.front ? 5.5 : 6.0) * thick;
+    const midLowR = (leg.front ? 5.0 : 5.3) * thick;
+    const pawR = 4.6 * thick;
 
     const i0 = pushSphere(leg.hip, hipR, partMask, GROUP_LIMBS);
     const i1 = pushSphere(lerp3(leg.hip, leg.knee, 0.5), midUpR, partMask, GROUP_LIMBS);
@@ -646,29 +710,24 @@ function buildGeometry(
 
     // Foot ellipsoid elongated along foot direction
     const fFwd = norm3(leg.dir);
-    let fSide = cross3(upAxis, fFwd);
-    if (len3(fSide) < 1e-4) fSide = transform.dir({ x: 1, y: 0, z: 0 });
+    let fSide = cross3(bodyUp, fFwd);
+    if (len3(fSide) < 1e-4) fSide = bodyRight;
     else fSide = norm3(fSide);
     const fUp = norm3(cross3(fFwd, fSide));
 
     const footCenter = lerp3(leg.foot, leg.toe, 0.32);
-    const footRx = species === 'duck' ? 5.5 : species === 'corgi' ? 4.8 : 4.4;
-    const footRy = species === 'duck' ? 2.7 : 3.6;
-    const footRz = species === 'duck' ? 5.6 : species === 'corgi' ? 4.9 : 4.6;
-    const toeR = species === 'duck' ? 4.2 : 3.6;
-
     const i5 = pushEllipsoid(
       footCenter,
       fSide,
       fUp,
       fFwd,
-      footRx,
-      footRy,
-      footRz,
+      footDims[0],
+      footDims[1],
+      footDims[2],
       partMask,
       GROUP_LIMBS
     );
-    const i6 = pushSphere(leg.toe, toeR, partMask, GROUP_LIMBS);
+    const i6 = pushSphere(leg.toe, footDims[3], partMask, GROUP_LIMBS);
 
     pairs.push(
       { a: i0, b: i1, group: GROUP_LIMBS },
@@ -680,13 +739,140 @@ function buildGeometry(
     );
   };
 
-  addLeg(skeleton.legFL, PART_LEG_FL);
-  addLeg(skeleton.legFR, PART_LEG_FR);
-  addLeg(skeleton.legBL, PART_LEG_BL);
-  addLeg(skeleton.legBR, PART_LEG_BR);
+  if (rig.limbMode === 'biped') {
+    // Duck: TRUE 2-LEGGED BIPED — ZERO front legs! Only webbed hind feet directly under COM
+    addLeg(skeleton.legBL, PART_LEG_BL);
+    addLeg(skeleton.legBR, PART_LEG_BR);
+  } else if (rig.limbMode === 'ghost') {
+    // Ghost Cat: ZERO walking hind legs! Emit a 3D ring of 6 undulating scalloped ghost-skirt hem lobes
+    const skirtCenter = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.48);
+    const phase = skeleton.internal.hoverLift * 0.42 + skeleton.tail[0].x * 0.04;
+    const streamBack = clamp(
+      len3(sub3(skeleton.legBL.paw, skeleton.legBR.paw)) * 0.25,
+      0,
+      5.5
+    );
+    const lobeCount = 6;
+    const lobeIndices: number[] = [];
+
+    for (let k = 0; k < lobeCount; k++) {
+      const a = (k * TAU) / lobeCount + 0.32;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const rx = 14.5;
+      const rz = 17.5;
+      const waveY = Math.sin(phase * 2.4 + a * 3) * 2.2;
+      const dropY = -12.8 + waveY;
+
+      const lobeTop: Vec3 = {
+        x:
+          skirtCenter.x +
+          bodyRight.x * (ca * rx * 0.92) +
+          bodyFwd.x * (sa * rz * 0.92) +
+          bodyUp.x * -5.2,
+        y:
+          skirtCenter.y +
+          bodyRight.y * (ca * rx * 0.92) +
+          bodyFwd.y * (sa * rz * 0.92) +
+          bodyUp.y * -5.2,
+        z:
+          skirtCenter.z +
+          bodyRight.z * (ca * rx * 0.92) +
+          bodyFwd.z * (sa * rz * 0.92) +
+          bodyUp.z * -5.2,
+      };
+      const lobeTip: Vec3 = {
+        x:
+          skirtCenter.x +
+          bodyRight.x * (ca * rx) +
+          bodyFwd.x * (sa * rz - streamBack) +
+          bodyUp.x * dropY,
+        y: Math.max(
+          3.2,
+          skirtCenter.y +
+            bodyRight.y * (ca * rx) +
+            bodyFwd.y * (sa * rz - streamBack) +
+            bodyUp.y * dropY
+        ),
+        z:
+          skirtCenter.z +
+          bodyRight.z * (ca * rx) +
+          bodyFwd.z * (sa * rz - streamBack) +
+          bodyUp.z * dropY,
+      };
+
+      const tIdx = pushSphere(lobeTop, 7.6, PART_SKIRT, GROUP_LIMBS);
+      const bIdx = pushEllipsoid(
+        lobeTip,
+        bodyRight,
+        bodyUp,
+        bodyFwd,
+        5.8,
+        7.2,
+        5.8,
+        PART_SKIRT,
+        GROUP_LIMBS
+      );
+      pairs.push({ a: tIdx, b: bIdx, group: GROUP_LIMBS });
+      lobeIndices.push(tIdx);
+    }
+    // Bridge upper skirt ring softly into a continuous ghost hem
+    for (let k = 0; k < lobeIndices.length; k++) {
+      pairs.push({
+        a: lobeIndices[k],
+        b: lobeIndices[(k + 1) % lobeIndices.length],
+        group: GROUP_LIMBS,
+      });
+    }
+
+    // Emit tiny wispy front mittens ONLY when actively reaching (swat / stretch)
+    for (const [leg, mask] of [
+      [skeleton.legFL, PART_LEG_FL] as const,
+      [skeleton.legFR, PART_LEG_FR] as const,
+    ]) {
+      const toPaw = sub3(leg.paw, skeleton.chest);
+      const fwdReach = dot3(toPaw, bodyFwd);
+      const upReach = dot3(toPaw, bodyUp);
+      if (fwdReach > 13.5 || upReach > -2.5) {
+        addLeg(leg, mask);
+      }
+    }
+  } else {
+    // Quadruped & Hopper (bunny)
+    addLeg(skeleton.legFL, PART_LEG_FL);
+    addLeg(skeleton.legFR, PART_LEG_FR);
+    addLeg(skeleton.legBL, PART_LEG_BL);
+    addLeg(skeleton.legBR, PART_LEG_BR);
+
+    // Extra chunky rabbit hind haunch bolster spheres for pear-shaped bunny silhouette
+    if (rig.limbMode === 'hopper') {
+      for (const [leg, mask] of [
+        [skeleton.legBL, PART_LEG_BL] as const,
+        [skeleton.legBR, PART_LEG_BR] as const,
+      ]) {
+        const haunchPos: Vec3 = {
+          x: leg.hip.x + bodyRight.x * (leg.side * 2.8) - bodyFwd.x * 2.5 + bodyUp.x * 1.5,
+          y: leg.hip.y + bodyRight.y * (leg.side * 2.8) - bodyFwd.y * 2.5 + bodyUp.y * 1.5,
+          z: leg.hip.z + bodyRight.z * (leg.side * 2.8) - bodyFwd.z * 2.5 + bodyUp.z * 1.5,
+        };
+        const hIdx = pushEllipsoid(
+          haunchPos,
+          bodyRight,
+          bodyUp,
+          bodyFwd,
+          9.4,
+          10.8,
+          11.2,
+          mask,
+          GROUP_LIMBS
+        );
+        pairs.push({ a: hIdx, b: hIdx, group: GROUP_LIMBS });
+      }
+    }
+  }
 
   // 3. Species-Aware Tail
-  const tailChain = getSpeciesTailChain(skeleton, species, hiRes);
+  const tailChain = getSpeciesTailChain(skeleton, rig, hiRes);
   let prevTail = -1;
   for (let i = 0; i < tailChain.points.length; i++) {
     const idx = pushSphere(
@@ -700,23 +886,13 @@ function buildGeometry(
     prevTail = idx;
   }
 
-  // 4. Skull + Species Snout / Beak / Cheek Fullness
-  const hs = CAT_DIMENSIONS.headScale;
+  // 4. Skull + Cheeks + Species Snout / Beak
+  const hs = rig.headScale;
   const [skX, skY, skZ] = CAT_DIMENSIONS.skull;
   const { x: hx, y: hy, z: hz } = skeleton.headAxes;
-  const skullRx =
-    species === 'duck'
-      ? skX * 0.92 * hs
-      : species === 'capybara'
-        ? skX * 0.94 * hs
-        : skX * hs;
-  const skullRy = species === 'duck' ? skY * 1.02 * hs : skY * hs;
-  const skullRz =
-    species === 'duck'
-      ? skZ * 0.96 * hs
-      : species === 'capybara'
-        ? skZ * 1.02 * hs
-        : skZ * hs;
+  const skullRx = skX * rig.skullScale[0] * hs;
+  const skullRy = skY * rig.skullScale[1] * hs;
+  const skullRz = skZ * rig.skullScale[2] * hs;
 
   const skullIdx = pushEllipsoid(
     skeleton.head,
@@ -732,64 +908,27 @@ function buildGeometry(
   const skullEllipsoid = ellipsoids[skullIdx];
   pairs.push({ a: skullIdx, b: skullIdx, group: GROUP_HEAD });
 
-  // Cheek puff geometry
-  let cheekX = 14.2;
-  let cheekY = -6.2;
-  let cheekZ = 4.4;
-  let cheekRx = 10.4;
-  let cheekRy = 8.4;
-  let cheekRz = 9.0;
-
-  if (extraCheeks) {
-    // British Shorthair extra plush chubby cheeks
-    cheekX = 15.4;
-    cheekY = -6.8;
-    cheekZ = 5.2;
-    cheekRx = 12.8;
-    cheekRy = 10.4;
-    cheekRz = 10.4;
-  } else if (species === 'panda') {
-    cheekX = 14.8;
-    cheekY = -6.4;
-    cheekZ = 4.8;
-    cheekRx = 12.4;
-    cheekRy = 10.0;
-    cheekRz = 10.2;
-  } else if (species === 'shiba' || species === 'corgi' || species === 'redPanda') {
-    cheekX = 14.6;
-    cheekY = -6.2;
-    cheekZ = 4.6;
-    cheekRx = 11.6;
-    cheekRy = 9.2;
-    cheekRz = 9.6;
-  } else if (species === 'duck') {
-    cheekX = 12.4;
-    cheekY = -5.4;
-    cheekZ = 3.6;
-    cheekRx = 8.6;
-    cheekRy = 7.2;
-    cheekRz = 7.8;
-  }
-
+  // Cheek puff geometry from rig
+  const ck = rig.cheek;
   const cheekL = pushEllipsoid(
-    headPoint(-cheekX, cheekY, cheekZ),
+    headPoint(-ck.x, ck.y, ck.z),
     hx,
     hy,
     hz,
-    cheekRx * hs,
-    cheekRy * hs,
-    cheekRz * hs,
+    ck.rx * hs,
+    ck.ry * hs,
+    ck.rz * hs,
     PART_HEAD,
     GROUP_HEAD
   );
   const cheekR = pushEllipsoid(
-    headPoint(cheekX, cheekY, cheekZ),
+    headPoint(ck.x, ck.y, ck.z),
     hx,
     hy,
     hz,
-    cheekRx * hs,
-    cheekRy * hs,
-    cheekRz * hs,
+    ck.rx * hs,
+    ck.ry * hs,
+    ck.rz * hs,
     PART_HEAD,
     GROUP_HEAD
   );
@@ -799,82 +938,84 @@ function buildGeometry(
   );
 
   // Species-specific protruding snouts & beak
-  if (species === 'capybara') {
-    // Big boxy-round capybara snout protruding forward
-    const snoutIdx = pushEllipsoid(
-      headPoint(0, -3.5, 21),
+  if (rig.snoutStyle === 'capybara') {
+    // Long flat-topped rectangular blocky snout (3 aligned ellipsoids for straight flat bridge & blunt squared nose!)
+    const bridgeIdx = pushEllipsoid(
+      headPoint(0, 4.2, 16.5),
       hx,
       hy,
       hz,
-      15.2 * hs,
+      13.8 * hs,
+      8.2 * hs,
       12.2 * hs,
-      13.4 * hs,
       PART_HEAD,
       GROUP_HEAD
     );
-    const bridgeIdx = pushEllipsoid(
-      headPoint(0, 3.0, 14),
+    const midBlockIdx = pushEllipsoid(
+      headPoint(0, -1.0, 24.5),
       hx,
       hy,
       hz,
       14.0 * hs,
-      9.6 * hs,
-      11.2 * hs,
+      10.4 * hs,
+      13.0 * hs,
       PART_HEAD,
       GROUP_HEAD
     );
-    pairs.push({ a: bridgeIdx, b: snoutIdx, group: GROUP_HEAD });
-  } else if (species === 'duck') {
-    // 3D protruding flat chubby duck beak ellipsoid
-    const beakIdx = pushEllipsoid(
-      headPoint(0, -4.5, 24.5),
+    const noseFrontIdx = pushEllipsoid(
+      headPoint(0, -1.8, 30.5),
       hx,
       hy,
       hz,
-      11.6 * hs,
-      4.6 * hs,
-      10.4 * hs,
+      12.8 * hs,
+      10.2 * hs,
+      8.5 * hs,
       PART_HEAD,
+      GROUP_HEAD
+    );
+    pairs.push(
+      { a: bridgeIdx, b: midBlockIdx, group: GROUP_HEAD },
+      { a: midBlockIdx, b: noseFrontIdx, group: GROUP_HEAD }
+    );
+  } else if (rig.snoutStyle === 'duckBeak') {
+    // Broad flat orange duck bill tagged PART_BEAK (NOT PART_HEAD!) so skull cleanly occludes it in Back 3/4!
+    const beakIdx = pushEllipsoid(
+      headPoint(0, -4.4, 24.8),
+      hx,
+      hy,
+      hz,
+      12.4 * hs,
+      4.4 * hs,
+      11.2 * hs,
+      PART_BEAK,
       GROUP_HEAD
     );
     pairs.push({ a: skullIdx, b: beakIdx, group: GROUP_HEAD });
-  } else if (species === 'shiba' || species === 'corgi') {
+  } else if (rig.snoutStyle === 'canine') {
+    const isRedPanda = rig.id === 'redPanda';
     const muzzleIdx = pushEllipsoid(
-      headPoint(0, -5.0, 17.5),
+      headPoint(0, -4.8, isRedPanda ? 18.0 : 19.4),
       hx,
       hy,
       hz,
-      9.6 * hs,
-      7.0 * hs,
-      8.2 * hs,
-      PART_HEAD,
-      GROUP_HEAD
-    );
-    pairs.push({ a: muzzleIdx, b: muzzleIdx, group: GROUP_HEAD });
-  } else if (species === 'redPanda') {
-    const muzzleIdx = pushEllipsoid(
-      headPoint(0, -5.0, 17.0),
-      hx,
-      hy,
-      hz,
-      8.8 * hs,
-      6.6 * hs,
-      7.6 * hs,
+      (isRedPanda ? 9.0 : 9.8) * hs,
+      (isRedPanda ? 6.5 : 6.9) * hs,
+      (isRedPanda ? 8.4 : 9.2) * hs,
       PART_HEAD,
       GROUP_HEAD
     );
     pairs.push({ a: muzzleIdx, b: muzzleIdx, group: GROUP_HEAD });
   }
 
-  // 5. Species-Specific Ears
+  // 5. Species-Specific Ears by rig.earStyle
   const addPointedEar = (
     ear: SolvedEar,
     side: -1 | 1,
     lenScale: number,
     outwardShift: number,
-    rSide: number[],
-    rUp: number[],
-    rFront: number[]
+    rSide: readonly number[],
+    rUp: readonly number[],
+    rFront: readonly number[]
   ): void => {
     const rawAxis = sub3(ear.tip, ear.base);
     const scaledTip: Vec3 = {
@@ -917,40 +1058,40 @@ function buildGeometry(
     }
   };
 
-  if (species === 'duck') {
-    // Ducks have NO ears!
-  } else if (species === 'capybara') {
-    // Small round side-mounted ears
+  if (rig.earStyle === 'none') {
+    // Ducks have NO ears
+  } else if (rig.earStyle === 'sideRound') {
+    // Tiny low-set semicircular capybara side ears
     for (const side of [-1, 1] as const) {
       const earIdx = pushEllipsoid(
-        headPoint(side * 19.5, 14.2, -5.2),
+        headPoint(side * 20.0, 12.2, -6.5),
         hx,
         hy,
         hz,
-        5.8 * hs,
+        5.4 * hs,
         5.2 * hs,
-        4.5 * hs,
+        4.2 * hs,
         PART_EAR,
         GROUP_EARS
       );
       pairs.push({ a: earIdx, b: earIdx, group: GROUP_EARS });
     }
-  } else if (species === 'panda') {
-    // Round semi-circular bear ears (fat spheres on top sides of skull)
+  } else if (rig.earStyle === 'bear') {
+    // Big round Mickey-ear Panda bear ears
     for (const side of [-1, 1] as const) {
       const earIdx = pushSphere(
-        headPoint(side * 19.2, 22.0, -3.5),
-        10.0 * hs,
+        headPoint(side * 21.0, 22.8, -3.2),
+        10.8 * hs,
         PART_EAR,
         GROUP_EARS
       );
       pairs.push({ a: earIdx, b: earIdx, group: GROUP_EARS });
     }
-  } else if (species === 'bunny') {
-    // Tall expressive floppy-tipped bunny ears (~1.75x taller with outward splay)
-    const rSide = [6.4, 7.4, 7.8, 7.4, 6.2, 4.2];
-    const rUp = [3.6, 3.6, 3.6, 3.4, 3.2, 2.8];
-    const rFront = [4.2, 3.8, 3.4, 3.0, 2.6, 2.2];
+  } else if (rig.earStyle === 'bunny') {
+    // Plump velvety round-tipped tall bunny ears in ALL angles (generous rFront!)
+    const rSide = [6.8, 7.6, 8.0, 7.6, 6.6, 5.0];
+    const rUp = [3.8, 3.8, 3.8, 3.6, 3.4, 3.2];
+    const rFront = [5.4, 5.0, 4.7, 4.4, 4.1, 3.8];
     for (const [ear, side] of [
       [skeleton.earL, -1] as const,
       [skeleton.earR, 1] as const,
@@ -962,7 +1103,8 @@ function buildGeometry(
         const pNext = spinePts[Math.min(spinePts.length - 1, i + 1)];
         const seg = sub3(pNext, pPrev);
         const segLen = len3(seg);
-        const eUp = segLen > 1e-4 ? { x: seg.x / segLen, y: seg.y / segLen, z: seg.z / segLen } : hy;
+        const eUp =
+          segLen > 1e-4 ? { x: seg.x / segLen, y: seg.y / segLen, z: seg.z / segLen } : hy;
         const dotF = dot3(hz, eUp);
         let eFront: Vec3 = {
           x: hz.x - eUp.x * dotF,
@@ -988,85 +1130,28 @@ function buildGeometry(
         prevEar = idx;
       }
     }
-  } else if (species === 'corgi') {
-    // Big wide fox-like corgi ears
-    addPointedEar(
-      skeleton.earL,
-      -1,
-      1.26,
-      5.5,
-      [10.4, 9.6, 7.8, 5.2, 2.2],
-      [3.5, 2.9, 2.3, 1.7, 1.2],
-      [5.2, 4.2, 3.2, 2.2, 1.3]
-    );
-    addPointedEar(
-      skeleton.earR,
-      1,
-      1.26,
-      5.5,
-      [10.4, 9.6, 7.8, 5.2, 2.2],
-      [3.5, 2.9, 2.3, 1.7, 1.2],
-      [5.2, 4.2, 3.2, 2.2, 1.3]
-    );
-  } else if (species === 'shiba') {
-    // Plump fluffy triangle shiba ears
-    addPointedEar(
-      skeleton.earL,
-      -1,
-      1.02,
-      2.2,
-      [9.4, 7.8, 5.8, 3.6, 1.9],
-      [3.4, 2.8, 2.2, 1.65, 1.15],
-      [5.6, 4.5, 3.4, 2.4, 1.5]
-    );
-    addPointedEar(
-      skeleton.earR,
-      1,
-      1.02,
-      2.2,
-      [9.4, 7.8, 5.8, 3.6, 1.9],
-      [3.4, 2.8, 2.2, 1.65, 1.15],
-      [5.6, 4.5, 3.4, 2.4, 1.5]
-    );
-  } else if (species === 'redPanda') {
-    // Fluffy rounded red panda ears
-    addPointedEar(
-      skeleton.earL,
-      -1,
-      0.98,
-      2.8,
-      [9.2, 8.2, 6.6, 4.6, 2.6],
-      [3.4, 2.8, 2.3, 1.8, 1.35],
-      [5.4, 4.4, 3.4, 2.4, 1.6]
-    );
-    addPointedEar(
-      skeleton.earR,
-      1,
-      0.98,
-      2.8,
-      [9.2, 8.2, 6.6, 4.6, 2.6],
-      [3.4, 2.8, 2.3, 1.8, 1.35],
-      [5.4, 4.4, 3.4, 2.4, 1.6]
-    );
   } else {
-    // Classic extra-chonky cat ears
+    // 'pointed' or 'roundedCat' ears driven directly from rig ear parameters
+    const rSide = rig.earRSide ?? DEFAULT_CAT_RIG.earRSide!;
+    const rUp = rig.earRUp ?? DEFAULT_CAT_RIG.earRUp!;
+    const rFront = rig.earRFront ?? DEFAULT_CAT_RIG.earRFront!;
     addPointedEar(
       skeleton.earL,
       -1,
-      1.0,
-      0,
-      [8.2, 6.6, 4.7, 2.65, 1.05],
-      [3.3, 2.65, 2.1, 1.55, 0.95],
-      [4.9, 3.8, 2.8, 1.75, 0.95]
+      rig.earLenScale,
+      rig.earOutwardShift,
+      rSide,
+      rUp,
+      rFront
     );
     addPointedEar(
       skeleton.earR,
       1,
-      1.0,
-      0,
-      [8.2, 6.6, 4.7, 2.65, 1.05],
-      [3.3, 2.65, 2.1, 1.55, 0.95],
-      [4.9, 3.8, 2.8, 1.75, 0.95]
+      rig.earLenScale,
+      rig.earOutwardShift,
+      rSide,
+      rUp,
+      rFront
     );
   }
 
@@ -1109,7 +1194,7 @@ function evaluateGroupPairs(
     const pMinX = Math.min(ea.sx - ea.boundX, eb.sx - eb.boundX) - pad;
     const pMaxX = Math.max(ea.sx + ea.boundX, eb.sx + eb.boundX) + pad;
     const pMinY = Math.min(ea.sy - ea.boundY, eb.sy - eb.boundY) - pad;
-    const pMaxY = Math.max(ea.sy + ea.boundY, eb.sy + eb.boundY) + pad;
+    const pMaxY = Math.max(ea.sy + ea.boundY, eb.sy + ea.boundY) + pad;
 
     const i0 = Math.max(1, Math.floor((pMinX - minX) * invStep));
     const i1 = Math.min(cols - 2, Math.ceil((pMaxX - minX) * invStep));
@@ -1173,7 +1258,8 @@ function binomialSmoothGrid(
   headGrid: Float32Array,
   dst: Float32Array,
   cols: number,
-  rows: number
+  rows: number,
+  preserveSharpTips: boolean
 ): void {
   const total = cols * rows;
   // Horizontal [1, 2, 1] / 4 pass into gridTemp
@@ -1196,15 +1282,18 @@ function binomialSmoothGrid(
       const idx = rowOff + i;
       const orig = src[idx];
       if (orig > 24) continue;
-      const blurred = (gridTemp[idx - cols] + gridTemp[idx] * 2 + gridTemp[idx + cols]) * 0.25;
+      const blurred =
+        (gridTemp[idx - cols] + gridTemp[idx] * 2 + gridTemp[idx + cols]) * 0.25;
 
-      // Preserve sharp ear tips: reduce smoothing where ear SDF dominates far from skull
-      const dEar = earGrid[idx];
-      const dHead = headGrid[idx];
       let weight = 0.56;
-      if (dEar < 4.0 && dHead > 2.5) {
-        const tipProtect = smoothstep(2.5, 7.0, dHead) * (1 - smoothstep(0.0, 4.0, dEar));
-        weight = lerp(0.56, 0.06, tipProtect);
+      if (preserveSharpTips) {
+        const dEar = earGrid[idx];
+        const dHead = headGrid[idx];
+        if (dEar < 4.0 && dHead > 2.5) {
+          const tipProtect =
+            smoothstep(2.5, 7.0, dHead) * (1 - smoothstep(0.0, 4.0, dEar));
+          weight = lerp(0.56, 0.06, tipProtect);
+        }
       }
       dst[idx] = orig + (blurred - orig) * weight;
     }
@@ -1246,11 +1335,6 @@ function extractContours(
     activeEdges[activeCount++] = inEdge;
   };
 
-  // Edge IDs:
-  //   Top edge of cell (i, j)    = (j * cols + i) * 2
-  //   Left edge of cell (i, j)   = (j * cols + i) * 2 + 1
-  //   Bottom edge of cell (i, j) = ((j + 1) * cols + i) * 2
-  //   Right edge of cell (i, j)  = (j * cols + (i + 1)) * 2 + 1
   for (let j = 0; j < rows - 1; j++) {
     const y0 = minY + j * step;
     const y1 = y0 + step;
@@ -1279,7 +1363,6 @@ function extractContours(
       const eB = (r1 + i) * 2;
       const eR = (r0 + i + 1) * 2 + 1;
 
-      // Compute intersection coordinates on edges that cross iso
       if (((mask & 1) !== 0) !== ((mask & 2) !== 0)) {
         interpEdge(eT, x0, y0, v0, x1, y0, v1);
       }
@@ -1293,7 +1376,6 @@ function extractContours(
         interpEdge(eL, x0, y0, v0, x0, y1, v3);
       }
 
-      // Consistent winding: inside (< iso) is always on the RIGHT of directed segment inEdge -> outEdge
       switch (mask) {
         case 1:
           link(eT, eL);
@@ -1376,7 +1458,6 @@ function extractContours(
 
     if (raw.length < 4) continue;
 
-    // Corner-preserving gentle vertex relaxation (keeps sharp ear tips crisp!)
     const n = raw.length;
     const smoothed: Vec2[] = new Array(n);
     for (let k = 0; k < n; k++) {
@@ -1394,7 +1475,6 @@ function extractContours(
       let w = 0.28;
       if (l1 > 1e-4 && l2 > 1e-4) {
         const cosTurn = (v1x * v2x + v1y * v2y) / (l1 * l2);
-        // Preserve sharp corners (e.g. ear tips where cosTurn < 0.45)
         if (cosTurn < 0.5) {
           w = lerp(0.02, 0.28, clamp((cosTurn + 0.3) / 0.8, 0, 1));
         }
@@ -1445,19 +1525,18 @@ export function buildCatSdf(
     includeOutline?: boolean;
     species?: SpeciesId;
     extraCheeks?: boolean;
+    rig?: SpeciesRig;
   }
 ): CatSdfScene {
   const hiRes = options?.hiRes ?? true;
   const includeOutline = options?.includeOutline ?? true;
-  const species: SpeciesId = options?.species ?? 'cat';
-  const extraCheeks = options?.extraCheeks ?? false;
+  const rig: SpeciesRig =
+    options?.rig ??
+    (options?.species !== undefined || options?.extraCheeks !== undefined
+      ? getSpeciesRig(options?.species, options?.extraCheeks)
+      : skeleton.internal.rig ?? DEFAULT_CAT_RIG);
 
-  const { ellipsoids, pairs, skullEllipsoid } = buildGeometry(
-    skeleton,
-    hiRes,
-    species,
-    extraCheeks
-  );
+  const { ellipsoids, pairs, skullEllipsoid } = buildGeometry(skeleton, hiRes, rig);
   fillSupportCache(ellipsoids);
 
   // Compute tight 2D bounding box across all ellipsoids
@@ -1491,25 +1570,36 @@ export function buildCatSdf(
   gridHead.fill(INF, 0, total);
   gridEars.fill(INF, 0, total);
   gridTail.fill(INF, 0, total);
+  gridWings.fill(INF, 0, total);
 
-  const grids = [gridTorso, gridLimbs, gridHead, gridEars, gridTail];
+  const grids = [gridTorso, gridLimbs, gridHead, gridEars, gridTail, gridWings];
   evaluateGroupPairs(ellipsoids, pairs, grids, cols, rows, gridMinX, gridMinY, step);
 
-  // Combine groups with tailored smooth-min radii (ears weld at base while keeping tips crisp)
+  // Combine groups with tailored smooth-min radii (wings use tight k=2.0 for crisp silhouette pop!)
+  const limbBlend = rig.limbMode === 'ghost' ? 3.2 : 5.2;
+  const tailBlend = rig.tailStyle === 'pom' || rig.tailStyle === 'stub' ? 2.2 : 3.0;
   for (let i = 0; i < total; i++) {
-    const dTorso = gridTorso[i];
+    const dTorso = smin(gridTorso[i], gridWings[i], 2.0);
     const dLimbs = gridLimbs[i];
     const dHead = gridHead[i];
     const dEars = gridEars[i];
     const dTail = gridTail[i];
 
     const dHeadEar = smin(dHead, dEars, 2.5);
-    const dBody = smin(dTorso, dLimbs, 5.2);
+    const dBody = smin(dTorso, dLimbs, limbBlend);
     const dBodyHead = smin(dBody, dHeadEar, 4.0);
-    gridCombined[i] = smin(dBodyHead, dTail, 3.0);
+    gridCombined[i] = smin(dBodyHead, dTail, tailBlend);
   }
 
-  binomialSmoothGrid(gridCombined, gridEars, gridHead, gridSmooth, cols, rows);
+  binomialSmoothGrid(
+    gridCombined,
+    gridEars,
+    gridHead,
+    gridSmooth,
+    cols,
+    rows,
+    rig.earStyle === 'pointed'
+  );
 
   const silhouetteLoops = extractContours(
     gridSmooth,
@@ -1604,6 +1694,10 @@ export function drawGroundShadow(
   const scale = Math.max(0.1, pose.shadow.scale);
   if (alpha < 0.005) return;
 
+  const rig = skeleton.internal.rig ?? DEFAULT_CAT_RIG;
+  const hoverLift = skeleton.internal.hoverLift ?? 0;
+  const isGhost = rig.limbMode === 'ghost';
+
   // Project pelvis, chest, and head straight down onto ground plane y = 0
   const pPelvis = projectPoint({ x: skeleton.pelvis.x, y: 0, z: skeleton.pelvis.z });
   const pChest = projectPoint({ x: skeleton.chest.x, y: 0, z: skeleton.chest.z });
@@ -1612,8 +1706,9 @@ export function drawGroundShadow(
   const bodyX = (pPelvis.x + pChest.x) * 0.5;
   const bodyY = (pPelvis.y + pChest.y) * 0.5;
 
-  const avgHeight = Math.max(0, (skeleton.pelvis.y + skeleton.chest.y) * 0.5 - 16);
-  const heightFade = 1 / (1 + avgHeight * 0.022);
+  const avgHeight =
+    Math.max(0, (skeleton.pelvis.y + skeleton.chest.y) * 0.5 - 16) + hoverLift * 1.4;
+  const heightFade = (1 / (1 + avgHeight * 0.022)) * (isGhost ? 0.72 : 1.0);
   const heightSpread = 1 + avgHeight * 0.008;
 
   const dx = pChest.x - pPelvis.x;
@@ -1626,13 +1721,13 @@ export function drawGroundShadow(
 
   ctx.save();
 
-  // Layer 1: Smooth multi-pass feathered body shadow (zero concentric ring banding)
+  // Layer 1: Smooth multi-pass feathered body shadow
   const layers = 6;
   ctx.save();
   ctx.translate(bodyX, bodyY + 1.2);
   ctx.rotate(angle);
   for (let i = 0; i < layers; i++) {
-    const f = i / (layers - 1); // 0 = widest/softest, 1 = tight core
+    const f = i / (layers - 1);
     const spread = lerp(1.24, 0.72, f);
     const layerAlpha = (0.036 * alpha * heightFade).toFixed(4);
     ctx.fillStyle = `rgba(12, 12, 18, ${layerAlpha})`;
@@ -1642,9 +1737,9 @@ export function drawGroundShadow(
   }
   ctx.restore();
 
-  // Layer 2: Soft feathered head shadow when head extends out from torso
-  const headH = Math.max(0, skeleton.head.y - 16);
-  const headFade = 1 / (1 + headH * 0.025);
+  // Layer 2: Soft feathered head shadow
+  const headH = Math.max(0, skeleton.head.y - 16) + hoverLift * 1.4;
+  const headFade = (1 / (1 + headH * 0.025)) * (isGhost ? 0.7 : 1.0);
   for (let i = 0; i < 3; i++) {
     const spread = lerp(1.18, 0.76, i / 2);
     ctx.fillStyle = `rgba(12, 12, 18, ${(0.026 * alpha * headFade).toFixed(4)})`;
@@ -1661,42 +1756,53 @@ export function drawGroundShadow(
     ctx.fill();
   }
 
-  // Layer 4: Crisp contact shadows directly beneath low/grounded paws
-  const legs = [skeleton.legFL, skeleton.legFR, skeleton.legBL, skeleton.legBR];
-  for (let i = 0; i < legs.length; i++) {
-    const leg = legs[i];
-    const pawH = Math.max(0, leg.paw.y - 3.5);
-    const contact = clamp(1 - pawH / 16, 0, 1);
-    if (contact <= 0.04) continue;
-    const pPaw = projectPoint({ x: leg.foot.x, y: 0, z: leg.foot.z });
-    ctx.fillStyle = `rgba(10, 10, 16, ${(0.14 * alpha * contact).toFixed(3)})`;
-    ctx.beginPath();
-    ctx.ellipse(
-      pPaw.x,
-      pPaw.y + 0.5,
-      5.2 * scale * (0.7 + 0.3 * contact),
-      2.6 * scale * (0.7 + 0.3 * contact),
-      0,
-      0,
-      TAU
-    );
-    ctx.fill();
+  // Layer 3: Crisp contact shadows directly beneath low/grounded paws (respects rig.limbMode!)
+  if (!isGhost) {
+    const legs =
+      rig.limbMode === 'biped'
+        ? [skeleton.legBL, skeleton.legBR]
+        : [skeleton.legFL, skeleton.legFR, skeleton.legBL, skeleton.legBR];
+
+    for (let i = 0; i < legs.length; i++) {
+      const leg = legs[i];
+      const pawH = Math.max(0, leg.paw.y - 3.5);
+      const contact = clamp(1 - pawH / 16, 0, 1);
+      if (contact <= 0.04) continue;
+      const pPaw = projectPoint({ x: leg.foot.x, y: 0, z: leg.foot.z });
+      const footRx = rig.limbMode === 'biped' ? 7.0 : 5.2;
+      const footRy = rig.limbMode === 'biped' ? 3.4 : 2.6;
+      ctx.fillStyle = `rgba(10, 10, 16, ${(0.14 * alpha * contact).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(
+        pPaw.x,
+        pPaw.y + 0.5,
+        footRx * scale * (0.7 + 0.3 * contact),
+        footRy * scale * (0.7 + 0.3 * contact),
+        0,
+        0,
+        TAU
+      );
+      ctx.fill();
+    }
   }
 
-  // Layer 5: Subtle ground shadow beneath low tail segments
-  const tail = skeleton.tail;
-  ctx.lineCap = 'round';
-  for (let i = 2; i < tail.length; i += 2) {
-    const pt = tail[i];
-    const h = Math.max(0, pt.y - 3);
-    const contact = clamp(1 - h / 26, 0, 1);
-    if (contact <= 0.08) continue;
-    const pTail = projectPoint({ x: pt.x, y: 0, z: pt.z });
-    const r = skeleton.internal.tailRadius(i) * scale;
-    ctx.fillStyle = `rgba(12, 12, 18, ${(0.1 * alpha * contact).toFixed(3)})`;
-    ctx.beginPath();
-    ctx.ellipse(pTail.x, pTail.y + 0.8, r * 1.45, r * 0.72, 0, 0, TAU);
-    ctx.fill();
+  // Layer 4: Subtle ground shadow beneath low tail segments (zero for tailless/ghost rigs!)
+  if (!isGhost && rig.tailStyle !== 'none') {
+    const tailChain = getSpeciesTailChain(skeleton, rig, false);
+    const pts = tailChain.points;
+    const rads = tailChain.radii;
+    for (let i = 1; i < pts.length; i += 2) {
+      const pt = pts[i];
+      const h = Math.max(0, pt.y - 3);
+      const contact = clamp(1 - h / 26, 0, 1);
+      if (contact <= 0.08) continue;
+      const pTail = projectPoint({ x: pt.x, y: 0, z: pt.z });
+      const r = rads[i] * scale;
+      ctx.fillStyle = `rgba(12, 12, 18, ${(0.1 * alpha * contact).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(pTail.x, pTail.y + 0.8, r * 1.45, r * 0.72, 0, 0, TAU);
+      ctx.fill();
+    }
   }
 
   ctx.restore();

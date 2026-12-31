@@ -79,10 +79,12 @@ const VALID_CLIPS: ReadonlySet<ClipName> = new Set<ClipName>([
 ]);
 
 const SIZE_OPTIONS: ReadonlyArray<{ label: string; scale: number }> = [
+  { label: 'Micro (0.25×)', scale: 0.25 },
+  { label: 'Tiny (0.45×)', scale: 0.45 },
   { label: 'Small (0.7×)', scale: 0.7 },
   { label: 'Medium (0.95×)', scale: 0.95 },
   { label: 'Large (1.25×)', scale: 1.25 },
-  { label: 'Jumbo (1.55×)', scale: 1.55 },
+  { label: 'Jumbo (1.6×)', scale: 1.6 },
 ];
 
 const VOLUME_OPTIONS: ReadonlyArray<{ label: string; volume: number }> = [
@@ -108,6 +110,7 @@ let tracker: GlobalInputTracker | null = null;
 let settings: DesktopSettings;
 let currentBounds: OverlayBounds = { x: 0, y: 0, width: 1280, height: 800 };
 let accessibilityTrusted = process.platform !== 'darwin';
+let fullscreenActive = false;
 
 function sdEllipse(px: number, py: number, cx: number, cy: number, rx: number, ry: number): number {
   const dx = (px - cx) / rx;
@@ -431,6 +434,11 @@ function createOverlayWindow(): BrowserWindow {
   win.webContents.on('did-finish-load', () => {
     syncContentBounds();
     win.webContents.send(IPC_CHANNELS.SETTINGS, settings);
+    win.webContents.send(IPC_CHANNELS.INPUT, {
+      type: 'fullscreen',
+      active: fullscreenActive,
+      timestamp: Date.now(),
+    } satisfies NativeInputEvent);
   });
 
   const rendererHtmlPath = path.resolve(__dirname, '..', 'renderer-dist', 'renderer.html');
@@ -609,6 +617,12 @@ function rebuildTrayMenu(): void {
       accelerator: 'CommandOrControl+Shift+P',
       click: () => applySettingsPatch({ paused: !settings.paused }),
     },
+    {
+      label: 'Auto-Hide in Fullscreen',
+      type: 'checkbox',
+      checked: settings.hideInFullscreen,
+      click: (item) => applySettingsPatch({ hideInFullscreen: item.checked }),
+    },
     { type: 'separator' },
     {
       label: 'Cats',
@@ -764,6 +778,9 @@ function startInputTracking(): void {
   accessibilityTrusted = tracker.isTrusted();
 
   tracker.on('input', (event: NativeInputEvent) => {
+    if (event.type === 'fullscreen') {
+      fullscreenActive = event.active;
+    }
     sendToOverlay(IPC_CHANNELS.INPUT, event);
   });
 

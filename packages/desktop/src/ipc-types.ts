@@ -50,6 +50,7 @@ export interface DesktopSettings {
   soundEnabled: boolean;
   volume: number;
   paused: boolean;
+  hideInFullscreen: boolean;
   showHotspotDot: boolean;
   debugBones: boolean;
   launchAtLogin: boolean;
@@ -99,6 +100,11 @@ export type NativeInputEvent =
       type: 'status';
       trusted: boolean;
       mode?: InputTrackingMode;
+    }
+  | {
+      type: 'fullscreen';
+      active: boolean;
+      timestamp?: number;
     };
 
 export const IPC_CHANNELS = {

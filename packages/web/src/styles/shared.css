@@ -84,7 +84,7 @@ button {
   height: 100vh;
   pointer-events: none;
   z-index: 9000;
-  transition: opacity 180ms ease;
+  transition: opacity 320ms ease-out;
 }
 
 #cursor-canvas.is-hidden {

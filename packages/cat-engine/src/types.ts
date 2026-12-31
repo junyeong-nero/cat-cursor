@@ -162,6 +162,120 @@ export interface HeadAxes {
   z: Vec3;
 }
 
+export type RigId =
+  | 'cat'
+  | 'british'
+  | 'ghost'
+  | 'corgi'
+  | 'bunny'
+  | 'duck'
+  | 'capybara'
+  | 'shiba'
+  | 'panda'
+  | 'redPanda';
+
+export type LimbMode = 'quadruped' | 'biped' | 'hopper' | 'ghost';
+
+export type EarStyle =
+  | 'pointed'
+  | 'roundedCat'
+  | 'bear'
+  | 'sideRound'
+  | 'bunny'
+  | 'none';
+
+export type TailStyle =
+  | 'cat'
+  | 'fluffy'
+  | 'wisp'
+  | 'curl'
+  | 'pom'
+  | 'stub'
+  | 'none'
+  | 'duck';
+
+export type SnoutStyle = 'none' | 'canine' | 'capybara' | 'duckBeak';
+
+export interface SpeciesRig {
+  id: RigId;
+  species: SpeciesId;
+  limbMode: LimbMode;
+  earStyle: EarStyle;
+  tailStyle: TailStyle;
+  snoutStyle: SnoutStyle;
+
+  // Skeleton retargeting
+  spineLengthScale: number;
+  bodyHeightOffset: number;
+  pelvisOffset: readonly [number, number, number];
+  chestOffset: readonly [number, number, number];
+  headOffset: readonly [number, number, number];
+  headPull: number;
+  headScale: number;
+  hipWidthScale: number;
+  frontHipOffset: readonly [number, number, number];
+  backHipOffset: readonly [number, number, number];
+  frontLegScale: number;
+  backLegScale: number;
+  frontFootOffset: readonly [number, number, number];
+  backFootOffset: readonly [number, number, number];
+  frontLegThickness: number;
+  backLegThickness: number;
+  frontFootDims: readonly [number, number, number, number];
+  backFootDims: readonly [number, number, number, number];
+
+  // Body volume (SDF)
+  spineRadii: readonly [number, number, number, number, number, number];
+  bellyOffsetY: number;
+  bellyDims: readonly [number, number, number];
+  neckRadii: readonly [number, number, number];
+  rumpLobes?: {
+    sideX: number;
+    upY: number;
+    backZ: number;
+    dims: readonly [number, number, number];
+  };
+
+  // Skull & face decals
+  skullScale: readonly [number, number, number];
+  cheek: {
+    x: number;
+    y: number;
+    z: number;
+    rx: number;
+    ry: number;
+    rz: number;
+  };
+  eyeAz: number;
+  eyeEl: number;
+  eyeRadiusScale: number;
+  eyeStrokeScale: number;
+  crownAnchor: readonly [number, number, number];
+  faceCollarScale: number;
+
+  // Ears
+  earLenScale: number;
+  earOutwardShift: number;
+  earRSide?: readonly [number, number, number, number, number];
+  earRUp?: readonly [number, number, number, number, number];
+  earRFront?: readonly [number, number, number, number, number];
+
+  // Tail
+  tailLengthScale: number;
+  tailThicknessScale: number;
+  tailBaseOffset: readonly [number, number, number];
+  tailLowHorizontal?: boolean;
+
+  // Hover & gait modulation
+  hoverBase?: number;
+  hoverAmp?: number;
+  waddleRoll?: number;
+  buttWiggle?: number;
+  strideScale?: number;
+  zenDamp?: number;
+  disableBlep?: boolean;
+}
+
 export interface SolvedSkeleton {
   root: Vec3;
   pelvis: Vec3;
@@ -187,6 +301,10 @@ export interface SolvedSkeleton {
     tailRadius: (index: number) => number;
     headPoint: (x: number, y: number, z: number) => Vec3;
     chestSphereIndex: number;
+    rig: SpeciesRig;
+    hoverLift: number;
+    wingFlapL: number;
+    wingFlapR: number;
   };
 }
 
@@ -261,6 +379,7 @@ export interface CoatStyle {
   id: CoatId;
   label: string;
   species: SpeciesId;
+  rigId?: RigId;
   category: 'cat' | 'friend';
   tagline: string;
   cryWord: string;

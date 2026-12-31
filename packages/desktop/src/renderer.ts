@@ -23,6 +23,7 @@ const DEFAULT_RENDERER_SETTINGS: DesktopSettings = {
   soundEnabled: true,
   volume: 0.45,
   paused: false,
+  hideInFullscreen: true,
   showHotspotDot: false,
   debugBones: false,
   launchAtLogin: false,
@@ -76,9 +77,13 @@ function initRenderer(): void {
 
   let pointerLocalX: number | null = null;
   let pointerLocalY: number | null = null;
+  let fullscreenActive = false;
   let fadeOpacity = 1;
   let lastSnapshot: ControllerSnapshot | null = null;
   let audioUnlocked = false;
+
+  const isCompanionHidden = (): boolean =>
+    settings.paused || (settings.hideInFullscreen && fullscreenActive);
 
   const reducedMotionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   const controller: CatControllerInstance = createCatController({
@@ -118,7 +123,7 @@ function initRenderer(): void {
     controller.setScale(settings.scale);
     audio.setEnabled(settings.soundEnabled);
     audio.setVolume(settings.volume);
-    if (!settings.soundEnabled || settings.paused) {
+    if (!settings.soundEnabled || isCompanionHidden()) {
       audio.stopPurr();
     }
   };
@@ -134,7 +139,15 @@ function initRenderer(): void {
   });
 
   const handleNativeInput = (event: NativeInputEvent) => {
-    if (settings.paused) {
+    if (event.type === 'fullscreen') {
+      fullscreenActive = event.active;
+      if (isCompanionHidden()) {
+        audio.stopPurr();
+      }
+      return;
+    }
+
+    if (isCompanionHidden()) {
       return;
     }
 
@@ -182,15 +195,18 @@ function initRenderer(): void {
 
   const unsubController: Array<() => void> = [
     controller.on('hit', ({ side }) => {
+      if (isCompanionHidden()) return;
       ensureAudioUnlocked();
       audio.playSwat(side === 'both');
     }),
     controller.on('meow', ({ loud }) => {
+      if (isCompanionHidden()) return;
       ensureAudioUnlocked();
       const { soundKind } = getCoatStyle(settings.coat);
       audio.playCry(soundKind, loud);
     }),
     controller.on('step', ({ speed }) => {
+      if (isCompanionHidden()) return;
       if (audioUnlocked) {
         audio.playStep(Math.min(1, Math.max(0.15, speed / 420)));
       }
@@ -199,7 +215,7 @@ function initRenderer(): void {
       if (prev === 'purr360' && state !== 'purr360') {
         audio.stopPurr();
       }
-      if (!audioUnlocked) {
+      if (!audioUnlocked || isCompanionHidden()) {
         return;
       }
       switch (state) {
@@ -253,7 +269,7 @@ function initRenderer(): void {
       .then(([initialSettings, initialBounds]) => {
         applyBounds(initialBounds);
         applySettings(initialSettings);
-        fadeOpacity = initialSettings.paused ? 0 : 1;
+        fadeOpacity = isCompanionHidden() ? 0 : 1;
       })
       .catch(() => {
         // Fallback to defaults if IPC is unavailable.
@@ -272,8 +288,11 @@ function initRenderer(): void {
     const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTime) / 1000));
     lastFrameTime = now;
 
-    const targetOpacity = settings.paused ? 0 : 1;
-    const blend = Math.min(1, dt * 10);
+    const hidden = isCompanionHidden();
+    const targetOpacity = hidden ? 0 : 1;
+    // Gentle ~0.35s ease-out fade when hiding for fullscreen/pause, crisp ~0.28s fade back in.
+    const fadeSpeed = hidden ? 6.5 : 8.5;
+    const blend = Math.min(1, dt * fadeSpeed);
     fadeOpacity += (targetOpacity - fadeOpacity) * blend;
     if (Math.abs(targetOpacity - fadeOpacity) < 0.004) {
       fadeOpacity = targetOpacity;
@@ -282,18 +301,23 @@ function initRenderer(): void {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, canvasWidth, canvasHeight);
 
-    if (!settings.paused || lastSnapshot === null) {
+    if (!hidden || lastSnapshot === null) {
       lastSnapshot = controller.update(dt, now);
     }
 
     if (fadeOpacity > 0.004 && lastSnapshot) {
-      ctx.save();
-      ctx.globalAlpha = fadeOpacity;
+      const eased = fadeOpacity * fadeOpacity * (3 - 2 * fadeOpacity);
+      const vanishScale = 0.92 + 0.08 * eased;
+      const vanishDropY = (1 - eased) * 7;
+
+      // Composite fade on the canvas element itself so drawCat's internal globalAlpha layers
+      // (eyes, rim light, muzzle, Ghost transparency) fade uniformly without popping.
+      canvas.style.opacity = eased.toFixed(4);
 
       drawCat(ctx, lastSnapshot.pose, {
         x: lastSnapshot.x,
-        y: lastSnapshot.y,
-        scale: lastSnapshot.scale,
+        y: lastSnapshot.y + vanishDropY,
+        scale: lastSnapshot.scale * vanishScale,
         coat: settings.coat,
         accessory: settings.accessory,
         shadow: true,
@@ -309,8 +333,8 @@ function initRenderer(): void {
         const dotY = pointerLocalY ?? lastSnapshot.hotspot.y;
         drawHotspotDot(ctx, dotX, dotY);
       }
-
-      ctx.restore();
+    } else {
+      canvas.style.opacity = '0';
     }
 
     rafId = window.requestAnimationFrame(renderFrame);

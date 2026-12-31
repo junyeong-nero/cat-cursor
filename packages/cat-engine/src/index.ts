@@ -36,6 +36,12 @@ export {
   solveTwoBoneIK,
 } from './skeleton.js';
 export {
+  DEFAULT_CAT_RIG,
+  SPECIES_RIGS,
+  getSpeciesRig,
+  getCoatRig,
+} from './rigs.js';
+export {
   COAT_LIST,
   COATS,
   DEFAULT_COAT,

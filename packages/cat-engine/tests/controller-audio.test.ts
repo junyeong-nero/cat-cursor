@@ -6,6 +6,8 @@ import {
   ShakeDetector,
   createCatAudio,
   createCatController,
+  projectPoint,
+  solveSkeleton,
 } from '../src/index.js';
 import type {
   CatPoseData,
@@ -181,6 +183,60 @@ describe('createCatController', () => {
       res = stepFrames(ctrl, def.duration, 1 / 60, ts);
       ts = res.endMs;
       expect(ctrl.state).toBe('idle');
+    }
+  });
+
+  it('lands the striking paw accurately on the clicked screen point across near, far, and 0.25x scales', () => {
+    const scenarios: Array<{
+      scale: number;
+      startX: number;
+      startY: number;
+      clickX: number;
+      clickY: number;
+      side: PawSide;
+    }> = [
+      { scale: 1.0, startX: 200, startY: 200, clickX: 245, clickY: 220, side: 'left' },
+      { scale: 1.0, startX: 200, startY: 200, clickX: 620, clickY: 380, side: 'right' },
+      { scale: 1.0, startX: 600, startY: 400, clickX: 180, clickY: 160, side: 'left' },
+      { scale: 0.25, startX: 100, startY: 100, clickX: 520, clickY: 360, side: 'right' },
+      { scale: 1.5, startX: 300, startY: 300, clickX: 540, clickY: 260, side: 'both' },
+    ];
+
+    for (const sc of scenarios) {
+      const ctrl = createCatController({ x: sc.startX, y: sc.startY, scale: sc.scale });
+      let hitSnap: ControllerSnapshot | null = null;
+      let hitFired = false;
+      ctrl.on('hit', () => {
+        hitFired = true;
+      });
+
+      let ts = 1000;
+      const dt = 1 / 60;
+      ctrl.press(sc.side, sc.clickX, sc.clickY, ts);
+      for (let i = 0; i < 30; i++) {
+        ts += dt * 1000;
+        const snap = ctrl.update(dt, ts);
+        if (hitFired && !hitSnap) {
+          hitSnap = snap;
+          break;
+        }
+      }
+
+      expect(hitSnap).not.toBeNull();
+      const skel = solveSkeleton(hitSnap!.pose);
+      const pL = projectPoint(skel.legFL.toe);
+      const pR = projectPoint(skel.legFR.toe);
+      const pawScreenX =
+        hitSnap!.x +
+        (sc.side === 'left' ? pL.x : sc.side === 'right' ? pR.x : (pL.x + pR.x) * 0.5) *
+          hitSnap!.scale;
+      const pawScreenY =
+        hitSnap!.y +
+        (sc.side === 'left' ? pL.y : sc.side === 'right' ? pR.y : (pL.y + pR.y) * 0.5) *
+          hitSnap!.scale;
+
+      const errPx = Math.hypot(pawScreenX - sc.clickX, pawScreenY - sc.clickY);
+      expect(errPx).toBeLessThan(8);
     }
   });
 

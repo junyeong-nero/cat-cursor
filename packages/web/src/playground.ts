@@ -112,6 +112,7 @@ function initPlayground(): void {
   let soundVolume = loadSavedVolume();
   let playShowBones = false;
   let pickerOpen = false;
+  let fullscreenActive = Boolean(document.fullscreenElement);
   let syncPlayCursorUi = (): void => {};
 
   // Hydrate header brand logo
@@ -297,7 +298,7 @@ function initPlayground(): void {
   syncPgSizeUi();
   let detachPlayController: (() => void) | null = null;
   const syncPlayControllerAttachment = (): void => {
-    const shouldAttach = activeView === 'play' && !pickerOpen;
+    const shouldAttach = activeView === 'play' && !pickerOpen && !fullscreenActive;
     if (shouldAttach && !detachPlayController) {
       detachPlayController = playController.attach(window);
     } else if (!shouldAttach && detachPlayController) {
@@ -415,15 +416,19 @@ function initPlayground(): void {
   let overInteractive = false;
 
   const syncPlayCursorClass = (): void => {
-    const liveActive = activeView === 'play' && finePointer && pointerInside && !pickerOpen;
+    const liveActive = activeView === 'play' && finePointer && pointerInside && !pickerOpen && !fullscreenActive;
     document.documentElement.classList.toggle('live', liveActive);
-    cursorCanvas.classList.toggle('is-hidden', activeView !== 'play' || pickerOpen);
-    cursorDot.classList.toggle('is-visible', activeView === 'play' && pointerInside && !pickerOpen);
+    cursorCanvas.classList.toggle('is-hidden', activeView !== 'play' || pickerOpen || fullscreenActive);
+    cursorDot.classList.toggle('is-visible', activeView === 'play' && pointerInside && !pickerOpen && !fullscreenActive);
   };
   syncPlayCursorUi = (): void => {
     syncPlayControllerAttachment();
     syncPlayCursorClass();
   };
+  document.addEventListener('fullscreenchange', () => {
+    fullscreenActive = Boolean(document.fullscreenElement);
+    syncPlayCursorUi();
+  });
 
   window.addEventListener(
     'pointermove',

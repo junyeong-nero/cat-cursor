@@ -34,8 +34,9 @@ describe('sanitizeSettings', () => {
     expect(result).not.toBe(DEFAULT_SETTINGS);
   });
 
-  it('clamps scale to [0.5, 2.5] and falls back for non-finite values', () => {
-    expect(sanitizeSettings({ scale: 0.1 }).scale).toBe(0.5);
+  it('clamps scale to [0.25, 2.5] and falls back for non-finite values', () => {
+    expect(sanitizeSettings({ scale: 0.1 }).scale).toBe(0.25);
+    expect(sanitizeSettings({ scale: 0.25 }).scale).toBe(0.25);
     expect(sanitizeSettings({ scale: 0.5 }).scale).toBe(0.5);
     expect(sanitizeSettings({ scale: 1.4 }).scale).toBe(1.4);
     expect(sanitizeSettings({ scale: 5.0 }).scale).toBe(2.5);
@@ -214,6 +215,24 @@ describe('parseHelperLine', () => {
     });
 
     expect(parseHelperLine('{"type":"status","trusted":"true"}')).toBeNull();
+  });
+
+  it('parses valid fullscreen events and rejects invalid payloads', () => {
+    const entered = parseHelperLine('{"type":"fullscreen","active":true}');
+    expect(entered).toMatchObject({ type: 'fullscreen', active: true });
+
+    const exited = parseHelperLine('{"type":"fullscreen","active":false}');
+    expect(exited).toMatchObject({ type: 'fullscreen', active: false });
+
+    expect(parseHelperLine('{"type":"fullscreen","active":"yes"}')).toBeNull();
+    expect(parseHelperLine('{"type":"fullscreen"}')).toBeNull();
+  });
+
+  it('sanitizes hideInFullscreen with true as default', () => {
+    expect(DEFAULT_SETTINGS.hideInFullscreen).toBe(true);
+    expect(sanitizeSettings({}).hideInFullscreen).toBe(true);
+    expect(sanitizeSettings({ hideInFullscreen: false }).hideInFullscreen).toBe(false);
+    expect(sanitizeSettings({ hideInFullscreen: 'nope' }).hideInFullscreen).toBe(true);
   });
 
   it('returns null for empty, malformed, non-object, or unknown event lines', () => {

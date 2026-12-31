@@ -10,8 +10,9 @@ import type {
   PawSide,
   Vec2,
 } from './types.js';
-import { SIN_ELEV, TAU, clamp, lerp, smoothstep, wrapAngle } from './math.js';
+import { SIN_ELEV, TAU, clamp, lerp, projectPoint, smoothstep, wrapAngle } from './math.js';
 import { clonePose, createRestPose, lerpPose } from './pose.js';
+import { solveSkeleton } from './skeleton.js';
 import {
   CLIPS,
   MEOW_TIMING,
@@ -22,35 +23,35 @@ import {
 } from './clips.js';
 
 export const CONTROLLER_TUNING = {
-  pawReach: 40,
-  standoffDistance: 38,
+  pawReach: 44,
+  standoffDistance: 42,
   deadzone: 3,
   backingThreshold: 14,
-  backingSpeed: 105,
-  dashDistance: 190,
-  dashMaxSpeed: 1120,
-  maxFollowSpeed: 540,
-  followStiffness: 15.5,
-  dashStiffness: 24.0,
-  tow: 0.015,
-  towMax: 28,
-  backLag: 0.038,
+  backingSpeed: 115,
+  dashDistance: 170,
+  dashMaxSpeed: 1950,
+  maxFollowSpeed: 880,
+  followStiffness: 22.0,
+  dashStiffness: 34.0,
+  tow: 0.012,
+  towMax: 68,
+  backLag: 0.034,
   walkEnterSpeed: 14,
   walkExitSpeed: 6,
-  runEnterSpeed: 145,
-  runExitSpeed: 95,
+  runEnterSpeed: 155,
+  runExitSpeed: 100,
   walkOn: 14,
   walkOff: 6,
-  runOn: 145,
-  runOff: 95,
+  runOn: 155,
+  runOff: 100,
   walkRate: 4.2,
-  runRate: 5.4,
-  yawStiffness: 27.0,
-  turn: 27,
-  turnMax: 23,
+  runRate: 5.6,
+  yawStiffness: 28.0,
+  turn: 28,
+  turnMax: 24,
   yawHysteresisRad: 0.3,
   crossfadeNormal: 0.09,
-  crossfadeFast: 0.06,
+  crossfadeFast: 0.055,
   crossfadeGentle: 0.13,
   faceCameraDelay: 1.8,
   sitDelay: 5.2,
@@ -295,7 +296,7 @@ function stepCriticallyDampedAngle(
   dt: number,
   lastTurnSign: number,
   hysteresisRad: number,
-  maxSpeed = CONTROLLER_TUNING.turnMax
+  maxSpeed: number = CONTROLLER_TUNING.turnMax
 ): { angle: number; velocity: number; turnSign: number } {
   let diff = wrapAngle(target - current);
   let turnSign = lastTurnSign;
@@ -458,7 +459,32 @@ export function createCatController(
   let swatTargetWz = catWz;
   let swatTargetScreenX = initScreenX;
   let swatTargetScreenY = initScreenY;
+  let swatAimYaw = heading;
   let queuedSwat: { side: PawSide; x: number; y: number } | null = null;
+
+  /**
+   * Computes the exact projected screen-space offset (at scale = 1) from root (0,0,0)
+   * to the striking paw tip at the clip's hitAt impact moment, accounting for 3D paw Y
+   * elevation and root yaw/pitch/roll so the striking paw lands directly on the click point.
+   */
+  function computeSwatPawScreenOffset(clip: ClipName, yaw: number): Vec2 {
+    const def = CLIPS[clip];
+    const hitT = def.hitAt ?? 0.34;
+    const pose = def.pose(hitT, yaw);
+    pose.root.yaw += yaw;
+    const skel = solveSkeleton(pose);
+    if (clip === 'pawLeft') {
+      const p = projectPoint(skel.legFL.toe);
+      return { x: p.x, y: p.y };
+    }
+    if (clip === 'pawRight') {
+      const p = projectPoint(skel.legFR.toe);
+      return { x: p.x, y: p.y };
+    }
+    const pL = projectPoint(skel.legFL.toe);
+    const pR = projectPoint(skel.legFR.toe);
+    return { x: (pL.x + pR.x) * 0.5, y: (pL.y + pR.y) * 0.5 };
+  }
 
   // Roll state
   let rollVelocity = 0;
@@ -622,6 +648,9 @@ export function createCatController(
     swatTargetScreenY = sy;
     swatTargetWx = w.x;
     swatTargetWz = w.z;
+    const toClickX = w.x - catWx;
+    const toClickZ = w.z - catWz;
+    swatAimYaw = Math.hypot(toClickX, toClickZ) > 4 ? Math.atan2(toClickX, toClickZ) : heading;
     activeSwatSide = side;
     swatHitEmitted = false;
     idleTimer = 0;
@@ -897,44 +926,64 @@ export function createCatController(
       state !== 'spinFall' &&
       state !== 'purr360';
 
+    const invScale = clamp(1 / scale, 0.75, 4.0);
+
     if (isSwatState(state) && activeSwatSide) {
-      // Position cat cleanly so paw reach lands directly on the click point
+      // Position cat cleanly so the actual 3D-projected striking paw lands directly on the click point
       const clipDef = CLIPS[state];
-      const reach = clipDef.reach ?? { x: 0, z: CONTROLLER_TUNING.pawReach };
-      const toClickX = swatTargetWx - catWx;
-      const toClickZ = swatTargetWz - catWz;
-      const clickDist = Math.hypot(toClickX, toClickZ);
-      const aimYaw = clickDist > 2 ? Math.atan2(toClickX, toClickZ) : heading;
+      const hitAt = clipDef.hitAt ?? 0.34;
+      const curPhase = clamp(clipTime / clipDef.duration, 0, 1);
 
       const yawStep = stepCriticallyDampedAngle(
         heading,
         yawVel,
-        aimYaw,
-        CONTROLLER_TUNING.yawStiffness * 1.6,
+        swatAimYaw,
+        CONTROLLER_TUNING.yawStiffness * 3.0,
         dt,
         lastTurnSign,
-        CONTROLLER_TUNING.yawHysteresisRad
+        CONTROLLER_TUNING.yawHysteresisRad,
+        CONTROLLER_TUNING.turnMax * 2.8
       );
       heading = yawStep.angle;
       yawVel = yawStep.velocity;
       lastTurnSign = yawStep.turnSign;
 
-      // Ideal root world position so transformed local reach hits swatTarget
-      const reachWorld = localToWorldXZ(reach.x, reach.z, heading);
-      const idealRootX = swatTargetWx - reachWorld.x;
-      const idealRootZ = swatTargetWz - reachWorld.z;
-      const errX = idealRootX - catWx;
-      const errZ = idealRootZ - catWz;
+      // Exact root world position so the 3D-projected striking paw tip hits (swatTargetScreenX, swatTargetScreenY)
+      const pawScreenOff = computeSwatPawScreenOffset(state, heading);
+      const idealRootW = screenToWorld(
+        swatTargetScreenX - pawScreenOff.x * scale,
+        swatTargetScreenY - pawScreenOff.y * scale
+      );
+      const errX = idealRootW.x - catWx;
+      const errZ = idealRootW.z - catWz;
       const errDist = Math.hypot(errX, errZ);
 
-      if (errDist > 1) {
-        const pull = 1 - Math.exp(-22 * dt);
-        const stepX = clamp(errX * pull, -360 * dt, 360 * dt);
-        const stepZ = clamp(errZ * pull, -360 * dt, 360 * dt);
-        catWx += stepX;
-        catWz += stepZ;
-        velWx = dt > 1e-4 ? stepX / dt : 0;
-        velWz = dt > 1e-4 ? stepZ / dt : 0;
+      if (errDist > 0.35) {
+        const remainingToHit = Math.max(dt, (hitAt - curPhase) * clipDef.duration);
+        if (curPhase < hitAt) {
+          // Adaptive lunge: guarantees arrival at idealRoot BEFORE impact regardless of cursor jump distance or scale
+          const timeBudget = Math.max(dt, remainingToHit * 0.65);
+          const pull = 1 - Math.exp(-32 * dt);
+          const desiredStep = Math.max(errDist * pull, errDist * Math.min(1, dt / timeBudget));
+          const maxStep = Math.max(1650 * invScale * dt, desiredStep);
+          const stepLen = Math.min(errDist, maxStep);
+          const invErr = 1 / errDist;
+          const stepX = errX * invErr * stepLen;
+          const stepZ = errZ * invErr * stepLen;
+          catWx += stepX;
+          catWz += stepZ;
+          velWx = dt > 1e-4 ? stepX / dt : 0;
+          velWz = dt > 1e-4 ? stepZ / dt : 0;
+        } else {
+          // Gentle post-impact settle on exact spot
+          const pull = 1 - Math.exp(-26 * dt);
+          const stepX = errX * pull;
+          const stepZ = errZ * pull;
+          catWx += stepX;
+          catWz += stepZ;
+          velWx = dt > 1e-4 ? stepX / dt : 0;
+          velWz = dt > 1e-4 ? stepZ / dt : 0;
+        }
       } else {
         velWx *= Math.exp(-22 * dt);
         velWz *= Math.exp(-22 * dt);
@@ -943,7 +992,7 @@ export function createCatController(
       let desiredWx = catWx;
       let desiredWz = catWz;
       let stiffness: number = CONTROLLER_TUNING.followStiffness;
-      let maxSpeed: number = CONTROLLER_TUNING.maxFollowSpeed;
+      let maxSpeed: number = CONTROLLER_TUNING.maxFollowSpeed * invScale;
       let lagTau: number = CONTROLLER_TUNING.tow;
 
       if (distToTarget > CONTROLLER_TUNING.standoffDistance + CONTROLLER_TUNING.deadzone) {
@@ -953,9 +1002,9 @@ export function createCatController(
         desiredWx = targetWx - ux * CONTROLLER_TUNING.standoffDistance;
         desiredWz = targetWz - uz * CONTROLLER_TUNING.standoffDistance;
 
-        if (distToTarget > CONTROLLER_TUNING.dashDistance) {
+        if (distToTarget > CONTROLLER_TUNING.dashDistance * invScale) {
           stiffness = CONTROLLER_TUNING.dashStiffness;
-          maxSpeed = CONTROLLER_TUNING.dashMaxSpeed;
+          maxSpeed = CONTROLLER_TUNING.dashMaxSpeed * invScale;
         }
       } else if (
         distToTarget < CONTROLLER_TUNING.backingThreshold &&
@@ -991,8 +1040,9 @@ export function createCatController(
       let stepX = velWx * dt;
       let stepZ = velWz * dt;
       const stepLen = Math.hypot(stepX, stepZ);
-      if (stepLen > CONTROLLER_TUNING.towMax && stepLen > 1e-4) {
-        const s = CONTROLLER_TUNING.towMax / stepLen;
+      const maxTowStep = CONTROLLER_TUNING.towMax * invScale;
+      if (stepLen > maxTowStep && stepLen > 1e-4) {
+        const s = maxTowStep / stepLen;
         stepX *= s;
         stepZ *= s;
       }
@@ -1255,7 +1305,11 @@ export function createCatController(
       const jellyVal = stepUnderdampedSpring(squashSpring, 0, 18, 0.38, dt);
 
       const inertiaWeight =
-        state === 'sleep' || state === 'roll' || state === 'spinFall' ? 0.1 : 1;
+        state === 'sleep' || state === 'roll' || state === 'spinFall'
+          ? 0.1
+          : isSwatState(state)
+            ? 0.15
+            : 1;
 
       localPose.root.pitch += leanPitch * inertiaWeight;
       localPose.root.roll += bankRoll * inertiaWeight;

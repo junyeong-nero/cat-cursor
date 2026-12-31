@@ -44,8 +44,8 @@ const SOUND_KEY = 'cat-cursor:sound';
 const VOLUME_KEY = 'cat-cursor:volume';
 const SIZE_KEY = 'cat-cursor:size';
 
-export const SIZE_SCALE_MIN = 0.5;
-export const SIZE_SCALE_MAX = 2.2;
+export const SIZE_SCALE_MIN = 0.25;
+export const SIZE_SCALE_MAX = 2.5;
 export const DEFAULT_SIZE_SCALE = 1.0;
 
 export function clampSizeScale(value: number): number {

@@ -5,22 +5,40 @@ import Foundation
 
 private let moveMinIntervalSec: CFAbsoluteTime = 1.0 / 120.0
 private let pollIntervalSec: TimeInterval = 1.0 / 60.0
+private let fullscreenCheckIntervalSec: TimeInterval = 0.25
 private let trustCheckIntervalSec: CFAbsoluteTime = 1.0
 private let systemDefinedEventRawValue: UInt32 = 14
 private let nxKeyTypeSoundUp = 0
 private let nxKeyTypeSoundDown = 1
 private let nxKeyTypeMute = 7
 
+private let fullscreenExcludedOwners: Set<String> = [
+    "Dock",
+    "Window Server",
+    "Finder",
+    "Wallpaper",
+    "Control Center",
+    "Notification Center",
+    "SystemUIServer",
+    "Spotlight",
+    "CoreServicesUIAgent",
+]
+
 final class InputHelperRuntime: @unchecked Sendable {
     private let outputLock = NSLock()
     var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var pollTimer: DispatchSourceTimer?
+    private var fullscreenTimer: DispatchSourceTimer?
+    private var workspaceObservers: [NSObjectProtocol] = []
     private var lastMoveEmitTime: CFAbsoluteTime = 0
     private var lastTrustCheckTime: CFAbsoluteTime = 0
     private var lastPolledX: Double = .nan
     private var lastPolledY: Double = .nan
     private var trusted: Bool = false
+    private var fullscreenActive: Bool = false
+    private let selfPid: Int32 = getpid()
+    private let parentPid: Int32 = getppid()
 
     func emitJSON(_ line: String) {
         outputLock.lock()
@@ -68,9 +86,14 @@ final class InputHelperRuntime: @unchecked Sendable {
         emitJSON("{\"type\":\"volumeKey\",\"direction\":\"\(direction)\"}")
     }
 
+    func emitFullscreen(active: Bool) {
+        emitJSON("{\"type\":\"fullscreen\",\"active\":\(active ? "true" : "false")}")
+    }
+
     func start() {
         let initialTrust = AXIsProcessTrusted()
         emitStatus(trusted: initialTrust)
+        startFullscreenMonitoring()
 
         if initialTrust && installEventTap() {
             emitCurrentCursorOnce()
@@ -85,8 +108,173 @@ final class InputHelperRuntime: @unchecked Sendable {
     }
 
     func stop() {
+        stopFullscreenMonitoring()
         stopFallbackPolling()
         teardownEventTap()
+    }
+
+    private func startFullscreenMonitoring() {
+        stopFullscreenMonitoring()
+
+        let nc = NSWorkspace.shared.notificationCenter
+        let onSpaceOrAppChange: @Sendable (Notification) -> Void = { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.checkFullscreenState(forceEmit: false)
+            }
+        }
+        workspaceObservers.append(
+            nc.addObserver(
+                forName: NSWorkspace.activeSpaceDidChangeNotification,
+                object: nil,
+                queue: nil,
+                using: onSpaceOrAppChange
+            )
+        )
+        workspaceObservers.append(
+            nc.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification,
+                object: nil,
+                queue: nil,
+                using: onSpaceOrAppChange
+            )
+        )
+
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(
+            deadline: .now() + fullscreenCheckIntervalSec,
+            repeating: fullscreenCheckIntervalSec,
+            leeway: .milliseconds(40)
+        )
+        timer.setEventHandler { [weak self] in
+            self?.checkFullscreenState(forceEmit: false)
+        }
+        timer.resume()
+        fullscreenTimer = timer
+
+        checkFullscreenState(forceEmit: true)
+    }
+
+    private func stopFullscreenMonitoring() {
+        if let timer = fullscreenTimer {
+            timer.cancel()
+            fullscreenTimer = nil
+        }
+        if !workspaceObservers.isEmpty {
+            let nc = NSWorkspace.shared.notificationCenter
+            for observer in workspaceObservers {
+                nc.removeObserver(observer)
+            }
+            workspaceObservers.removeAll()
+        }
+    }
+
+    private func checkFullscreenState(forceEmit: Bool) {
+        let nowFullscreen = detectFullscreenOnCursorDisplay()
+        if forceEmit || nowFullscreen != fullscreenActive {
+            fullscreenActive = nowFullscreen
+            emitFullscreen(active: nowFullscreen)
+        }
+    }
+
+    private func activeDisplayBoundsAndCursor() -> (CGRect, CGPoint)? {
+        let cursor = CGEvent(source: nil)?.location ?? .zero
+        var displayCount: UInt32 = 0
+        guard CGGetActiveDisplayList(0, nil, &displayCount) == .success, displayCount > 0 else {
+            return nil
+        }
+        var displays = [CGDirectDisplayID](repeating: 0, count: Int(displayCount))
+        guard CGGetActiveDisplayList(displayCount, &displays, &displayCount) == .success else {
+            return nil
+        }
+        for i in 0..<Int(displayCount) {
+            let bounds = CGDisplayBounds(displays[i])
+            if bounds.contains(cursor) {
+                return (bounds, cursor)
+            }
+        }
+        return (CGDisplayBounds(displays[0]), cursor)
+    }
+
+    private func detectFullscreenOnCursorDisplay() -> Bool {
+        guard let (screenBounds, cursor) = activeDisplayBoundsAndCursor() else {
+            return false
+        }
+        guard let rawList = CGWindowListCopyWindowInfo(
+            [.optionOnScreenOnly, .excludeDesktopElements],
+            kCGNullWindowID
+        ) as? [[String: Any]] else {
+            return false
+        }
+
+        // First check whether the system menu bar (layer 24) is visible on this display.
+        var menuBarPresent = false
+        for info in rawList {
+            let layer = info[kCGWindowLayer as String] as? Int ?? -1
+            guard layer == 24 else { continue }
+            guard let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: boundsDict)
+            else {
+                continue
+            }
+            let sameScreen =
+                abs(rect.minX - screenBounds.minX) <= 4
+                && rect.width >= screenBounds.width - 8
+                && rect.minY >= screenBounds.minY - 4
+                && rect.minY <= screenBounds.minY + 4
+                && rect.height >= 18
+                && rect.height <= 64
+            if sameScreen {
+                menuBarPresent = true
+                break
+            }
+        }
+
+        let cursorNearTopReveal = (cursor.y - screenBounds.minY) <= 52
+
+        for info in rawList {
+            let layer = info[kCGWindowLayer as String] as? Int ?? -1
+            guard layer >= 0 && layer <= 25 else { continue }
+
+            let ownerPid = info[kCGWindowOwnerPID as String] as? Int32 ?? 0
+            if ownerPid == selfPid || ownerPid == parentPid {
+                continue
+            }
+            let ownerName = info[kCGWindowOwnerName as String] as? String ?? ""
+            if fullscreenExcludedOwners.contains(ownerName) {
+                continue
+            }
+            let alpha = info[kCGWindowAlpha as String] as? Double ?? 1.0
+            if alpha < 0.05 {
+                continue
+            }
+            guard let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: boundsDict)
+            else {
+                continue
+            }
+            guard rect.width >= screenBounds.width - 2 else { continue }
+            guard abs(rect.minX - screenBounds.minX) <= 2 else { continue }
+
+            // Case 1: Borderless / video / game fullscreen covering the entire physical display.
+            let coversEntireDisplay =
+                abs(rect.minY - screenBounds.minY) <= 2
+                && rect.height >= screenBounds.height - 2
+            if coversEntireDisplay {
+                return true
+            }
+
+            // Case 2: macOS Native Fullscreen Space (including notched MacBooks where the app
+            // fills from just below the notch all the way to the bottom edge with no menu bar).
+            let fillsFromNotchToBottom =
+                layer == 0
+                && rect.minY <= screenBounds.minY + 44
+                && rect.maxY >= screenBounds.maxY - 2
+            if fillsFromNotchToBottom && (!menuBarPresent || (fullscreenActive && cursorNearTopReveal)) {
+                return true
+            }
+        }
+
+        return false
     }
 
     private func emitCurrentCursorOnce() {
