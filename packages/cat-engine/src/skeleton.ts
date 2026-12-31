@@ -585,7 +585,7 @@ export function solveSkeleton(
   // Smooth lateral sweep when facing camera (heading ~ 0) so tails gracefully curl around the flank
   // instead of spiking straight up between the ears like a 3rd ear / trident!
   const cameraSweep = smoothstep(0.5, 0.92, bodyFwd.z);
-  const sweepDir = pose.tail.side < -0.05 ? -1 : 1;
+  const sweepDir = 1 - 2 * smoothstep(-0.35, -0.75, pose.tail.side);
 
   let pitchAcc = pose.tail.lift;
   let yawAcc = pose.tail.side;
@@ -594,10 +594,12 @@ export function solveSkeleton(
 
   if (rig.tailLowHorizontal) {
     // Red Panda: massive plush bottle-brush tail sweeps low and horizontally behind the body
-    pitchAcc = clamp(pose.tail.lift * 0.22 - 0.1, -0.35, 0.14);
-    curlUpEff = clamp(pose.tail.curlUp * 0.18, -0.22, 0.2);
-    yawAcc = pose.tail.side + sweepDir * (0.28 + cameraSweep * 0.52);
-    curlSideEff = pose.tail.curlSide + sweepDir * (0.3 + cameraSweep * 0.44);
+    pitchAcc = clamp(pose.tail.lift * 0.22 - 0.12, -0.32, 0.12);
+    curlUpEff = clamp(pose.tail.curlUp * 0.18, -0.18, 0.16);
+    yawAcc =
+      clamp(pose.tail.side * 0.42, -0.45, 0.45) + sweepDir * (cameraSweep * 0.52);
+    curlSideEff =
+      clamp(pose.tail.curlSide * 0.35, -0.35, 0.35) + sweepDir * (cameraSweep * 0.38);
   } else if (cameraSweep > 0.001 && pose.tail.lift > -0.25) {
     pitchAcc = lerp(pitchAcc, Math.min(pitchAcc, 0.12), cameraSweep * 0.78);
     curlUpEff = lerp(curlUpEff, Math.min(curlUpEff, 0.28), cameraSweep * 0.65);
@@ -612,7 +614,10 @@ export function solveSkeleton(
     yawAcc += (curlSideEff * (0.55 + 0.9 * u)) / segCount;
 
     const waveYaw =
-      pose.tail.wave * Math.sin(pose.tail.phase - u * 4.4) * (0.35 + 0.85 * u);
+      pose.tail.wave *
+      Math.sin(pose.tail.phase - u * 4.4) *
+      (0.35 + 0.85 * u) *
+      (rig.tailLowHorizontal ? 0.48 : 1.0);
     const wavePitch =
       pose.tail.wave * 0.22 * Math.cos(pose.tail.phase - u * 4.4) * u;
 

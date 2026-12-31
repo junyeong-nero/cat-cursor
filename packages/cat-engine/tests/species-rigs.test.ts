@@ -4,8 +4,10 @@ import {
   CLIP_NAMES,
   COATS,
   COAT_LIST,
+  CONTROLLER_TUNING,
   DEFAULT_CAT_RIG,
   SPECIES_RIGS,
+  createCatController,
   createRestPose,
   drawCat,
   getClipPose,
@@ -16,6 +18,7 @@ import {
   sub3,
 } from '../src/index.js';
 import type { RigId, SolvedSkeleton, Vec3 } from '../src/index.js';
+import { modulatePoseForRig } from '../src/renderer.js';
 import {
   PART_BEAK,
   PART_LEG_BL,
@@ -344,5 +347,179 @@ describe('SpeciesRig architecture & 16-companion overhaul', () => {
         expect(skel).not.toBeNull();
       }
     }
+  });
+
+  describe('walk/run rendering stability regressions', () => {
+    function collectLiveLocomotionPoses(
+      mode: 'walk' | 'run',
+      frames = 60
+    ) {
+      const ctrl = createCatController({ x: 0, y: 0, scale: 1 });
+      const dt = 1 / 60;
+      let ts = 1000;
+      let px: number = CONTROLLER_TUNING.standoffDistance;
+      let py = 0;
+      ctrl.pointerMove(px, py, ts);
+
+      // Warm up into steady walk or run
+      const speedPx = mode === 'walk' ? 68 : 340;
+      if (mode === 'run') {
+        px += 480;
+        ctrl.pointerMove(px, py, ts);
+      }
+      for (let i = 0; i < 40; i++) {
+        ts += dt * 1000;
+        px += speedPx * dt;
+        py += Math.sin(i * 0.08) * (mode === 'walk' ? 0.5 : 1.2);
+        ctrl.pointerMove(px, py, ts);
+        ctrl.update(dt, ts);
+      }
+
+      const snapshots = [];
+      for (let i = 0; i < frames; i++) {
+        ts += dt * 1000;
+        px += speedPx * dt;
+        py += Math.sin((i + 40) * 0.09) * (mode === 'walk' ? 0.8 : 1.6);
+        ctrl.pointerMove(px, py, ts);
+        snapshots.push(ctrl.update(dt, ts));
+      }
+      return snapshots;
+    }
+
+    it('produces strictly 1 silhouette loop and 1 outline loop across 60 live walk & run frames for all 10 rigs', () => {
+      const walkSnaps = collectLiveLocomotionPoses('walk', 60);
+      const runSnaps = collectLiveLocomotionPoses('run', 60);
+
+      expect(walkSnaps.some((s) => s.state === 'walk')).toBe(true);
+      expect(runSnaps.some((s) => s.state === 'run')).toBe(true);
+
+      for (const rig of Object.values(SPECIES_RIGS)) {
+        for (const [label, snaps] of [
+          ['walk', walkSnaps] as const,
+          ['run', runSnaps] as const,
+        ]) {
+          for (let f = 0; f < snaps.length; f++) {
+            const modulated = modulatePoseForRig(snaps[f].pose, rig);
+            const skel = solveSkeleton(modulated, rig);
+            const scene = buildCatSdf(skel, { hiRes: true, includeOutline: true, rig });
+            expect(
+              scene.silhouetteLoops.length,
+              `${rig.id} ${label} frame ${f} silhouetteLoops`
+            ).toBe(1);
+            expect(
+              scene.outlineLoops.length,
+              `${rig.id} ${label} frame ${f} outlineLoops`
+            ).toBe(1);
+          }
+        }
+      }
+    });
+
+    it('ghost emits zero front leg ellipsoids during live walk & run, while still emitting mittens on pawLeft/pawRight/stretch', () => {
+      const ghostRig = getCoatRig('ghost');
+      const walkSnaps = collectLiveLocomotionPoses('walk', 60);
+      const runSnaps = collectLiveLocomotionPoses('run', 60);
+
+      for (const snaps of [walkSnaps, runSnaps]) {
+        for (let f = 0; f < snaps.length; f++) {
+          const modulated = modulatePoseForRig(snaps[f].pose, ghostRig);
+          const skel = solveSkeleton(modulated, ghostRig);
+          const scene = buildCatSdf(skel, { hiRes: true, includeOutline: false, rig: ghostRig });
+          const hasFrontLeg = scene.ellipsoids.some(
+            (e) => (e.partMask & (PART_LEG_FL | PART_LEG_FR)) !== 0
+          );
+          expect(hasFrontLeg, `ghost locomotion frame ${f} should emit zero front legs`).toBe(false);
+        }
+      }
+
+      // Still emits wispy front mittens on active swat / stretch poses
+      for (const [clip, t, expectedMask] of [
+        ['pawLeft', 0.34, PART_LEG_FL] as const,
+        ['pawRight', 0.34, PART_LEG_FR] as const,
+        ['stretch', 0.25, PART_LEG_FL | PART_LEG_FR] as const,
+      ]) {
+        const pose = modulatePoseForRig(getClipPose(clip, t, 0.2), ghostRig);
+        const skel = solveSkeleton(pose, ghostRig);
+        const scene = buildCatSdf(skel, { hiRes: true, includeOutline: false, rig: ghostRig });
+        expect(
+          scene.ellipsoids.some((e) => (e.partMask & expectedMask) !== 0),
+          `ghost should emit mittens during ${clip}@${t}`
+        ).toBe(true);
+      }
+    });
+
+    it('redPanda tail tip moves smoothly frame-to-frame during live walk with zero discontinuous snaps', () => {
+      const rpRig = getCoatRig('redPanda');
+      const ctrl = createCatController({ x: 0, y: 0, scale: 1 });
+      const dt = 1 / 60;
+      let ts = 1000;
+      let px: number = CONTROLLER_TUNING.standoffDistance;
+      let py = 0;
+      ctrl.pointerMove(px, py, ts);
+
+      // Gentle weaving live walk (stays in 'walk' state) exercising lateral tail sway
+      let prevTip: Vec3 | null = null;
+      let maxFrameStep = 0;
+      let walkFrames = 0;
+
+      for (let i = 0; i < 120; i++) {
+        ts += dt * 1000;
+        px += 68 * dt;
+        py += Math.sin(i * 0.1) * 0.35;
+        ctrl.pointerMove(px, py, ts);
+        const snap = ctrl.update(dt, ts);
+        if (i >= 20 && snap.state === 'walk') walkFrames++;
+        const skel = solveSkeleton(modulatePoseForRig(snap.pose, rpRig), rpRig);
+        const tip = skel.tail[skel.tail.length - 1];
+        if (prevTip && i >= 20) {
+          const step = len3(sub3(tip, prevTip));
+          if (step > maxFrameStep) maxFrameStep = step;
+        }
+        prevTip = tip;
+      }
+
+      expect(walkFrames).toBeGreaterThan(80);
+      // Smooth frame-to-frame motion (a discontinuous snap on a ~56px tail jumps > 30px in 1 frame!)
+      expect(maxFrameStep).toBeLessThan(8);
+
+      // Also verify continuous tail.side zero-crossing at camera-facing heading (old sweepDir flip site)
+      let prevSweepTip: Vec3 | null = null;
+      let maxSweepStep = 0;
+      for (let k = 0; k <= 100; k++) {
+        const pose = getClipPose('walk', (k % 20) / 20, 0);
+        pose.tail.side = -1 + (2 * k) / 100;
+        const skel = solveSkeleton(modulatePoseForRig(pose, rpRig), rpRig);
+        const tip = skel.tail[skel.tail.length - 1];
+        if (prevSweepTip) {
+          const step = len3(sub3(tip, prevSweepTip));
+          if (step > maxSweepStep) maxSweepStep = step;
+        }
+        prevSweepTip = tip;
+      }
+      expect(maxSweepStep).toBeLessThan(10);
+    });
+
+    it('duck PART_BEAK pair in SDF is self-paired (a === b) with no skull-to-beak convex hull web', () => {
+      const duckRig = getCoatRig('duck');
+      for (const heading of [0, Math.PI * 0.35, Math.PI * 0.5, Math.PI * 0.8]) {
+        const pose = modulatePoseForRig(getClipPose('walk', 0.25, heading), duckRig);
+        const skel = solveSkeleton(pose, duckRig);
+        const scene = buildCatSdf(skel, { hiRes: true, includeOutline: true, rig: duckRig });
+
+        const beakIndices = new Set<number>();
+        scene.ellipsoids.forEach((e, idx) => {
+          if (e.partMask === PART_BEAK) beakIndices.add(idx);
+        });
+        expect(beakIndices.size).toBeGreaterThan(0);
+
+        const beakPairs = scene.pairs.filter(
+          (p) => beakIndices.has(p.a) || beakIndices.has(p.b)
+        );
+        expect(beakPairs.length).toBeGreaterThan(0);
+        for (const pair of beakPairs) {
+          expect(pair.a).toBe(pair.b);
+        }
+      }
+    });
   });
 });

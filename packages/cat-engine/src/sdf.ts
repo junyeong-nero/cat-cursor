@@ -78,8 +78,15 @@ export interface ProjectedEllipsoid {
   supportOffset: number;
 }
 
+export interface HullPair {
+  a: number;
+  b: number;
+  group: number;
+}
+
 export interface CatSdfScene {
   ellipsoids: ProjectedEllipsoid[];
+  pairs: readonly HullPair[];
   silhouetteLoops: Vec2[][];
   outlineLoops: Vec2[][];
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
@@ -90,12 +97,6 @@ export interface CatSdfScene {
     y: number,
     excludeMask?: number
   ) => { depth: number; partMask: number; ellipsoid: ProjectedEllipsoid | null };
-}
-
-interface HullPair {
-  a: number;
-  b: number;
-  group: number;
 }
 
 // Reusable scratch buffers to keep 60fps rendering allocation-free in hot loops
@@ -508,8 +509,8 @@ export function getDuckWingTransforms(skeleton: SolvedSkeleton): Array<{
     const wRight = norm3(rotateAroundAxis(bodyRight, bodyFwd, flapAngle));
     const wUp = norm3(rotateAroundAxis(bodyUp, bodyFwd, flapAngle));
 
-    const sideOut = 17.6 + Math.max(0, flap) * 3.0;
-    const liftUp = 0.2 + Math.max(0, flap) * 4.5;
+    const sideOut = 16.4 + Math.max(0, flap) * 2.0;
+    const liftUp = 0.2 + Math.max(0, flap) * 3.2;
     const center: Vec3 = {
       x: midTorso.x + bodyRight.x * (side * sideOut) + bodyUp.x * liftUp - bodyFwd.x * 1.8,
       y: midTorso.y + bodyRight.y * (side * sideOut) + bodyUp.y * liftUp - bodyFwd.y * 1.8,
@@ -692,8 +693,8 @@ function buildGeometry(
   }
 
   // 2. Limbs by rig.limbMode
-  const addLeg = (leg: SolvedLeg, partMask: number): void => {
-    const thick = leg.front ? rig.frontLegThickness : rig.backLegThickness;
+  const addLeg = (leg: SolvedLeg, partMask: number, radiusScale = 1): void => {
+    const thick = (leg.front ? rig.frontLegThickness : rig.backLegThickness) * radiusScale;
     const footDims = leg.front ? rig.frontFootDims : rig.backFootDims;
 
     const hipR = (leg.front ? 7.6 : 8.8) * thick;
@@ -721,13 +722,13 @@ function buildGeometry(
       fSide,
       fUp,
       fFwd,
-      footDims[0],
-      footDims[1],
-      footDims[2],
+      footDims[0] * radiusScale,
+      footDims[1] * radiusScale,
+      footDims[2] * radiusScale,
       partMask,
       GROUP_LIMBS
     );
-    const i6 = pushSphere(leg.toe, footDims[3], partMask, GROUP_LIMBS);
+    const i6 = pushSphere(leg.toe, footDims[3] * radiusScale, partMask, GROUP_LIMBS);
 
     pairs.push(
       { a: i0, b: i1, group: GROUP_LIMBS },
@@ -825,7 +826,7 @@ function buildGeometry(
       });
     }
 
-    // Emit tiny wispy front mittens ONLY when actively reaching (swat / stretch)
+    // Emit tiny wispy front mittens ONLY when actively reaching (swat / stretch) with smooth scale ramp
     for (const [leg, mask] of [
       [skeleton.legFL, PART_LEG_FL] as const,
       [skeleton.legFR, PART_LEG_FR] as const,
@@ -833,8 +834,12 @@ function buildGeometry(
       const toPaw = sub3(leg.paw, skeleton.chest);
       const fwdReach = dot3(toPaw, bodyFwd);
       const upReach = dot3(toPaw, bodyUp);
-      if (fwdReach > 13.5 || upReach > -2.5) {
-        addLeg(leg, mask);
+      const reachW = Math.max(
+        smoothstep(14.0, 17.8, fwdReach),
+        smoothstep(1.0, 4.5, upReach)
+      );
+      if (reachW > 0.02) {
+        addLeg(leg, mask, 0.35 + 0.65 * reachW);
       }
     }
   } else {
@@ -979,6 +984,7 @@ function buildGeometry(
     );
   } else if (rig.snoutStyle === 'duckBeak') {
     // Broad flat orange duck bill tagged PART_BEAK (NOT PART_HEAD!) so skull cleanly occludes it in Back 3/4!
+    // Self-paired so no straight diagonal forehead-to-beak convex-hull web forms!
     const beakIdx = pushEllipsoid(
       headPoint(0, -4.4, 24.8),
       hx,
@@ -990,7 +996,7 @@ function buildGeometry(
       PART_BEAK,
       GROUP_HEAD
     );
-    pairs.push({ a: skullIdx, b: beakIdx, group: GROUP_HEAD });
+    pairs.push({ a: beakIdx, b: beakIdx, group: GROUP_HEAD });
   } else if (rig.snoutStyle === 'canine') {
     const isRedPanda = rig.id === 'redPanda';
     const muzzleIdx = pushEllipsoid(
@@ -1439,7 +1445,7 @@ function extractContours(
     }
   }
 
-  const loops: Vec2[][] = [];
+  const candidates: Array<{ loop: Vec2[]; area2: number }> = [];
   for (let a = 0; a < activeCount; a++) {
     const start = activeEdges[a];
     if (edgeVisited[start]) continue;
@@ -1488,7 +1494,35 @@ function extractContours(
       };
     }
 
-    loops.push(smoothed);
+    // Signed shoelace area (screen Y-down: solid outer loops have area2 > 0, enclosed holes have area2 < 0)
+    let area2 = 0;
+    for (let k = 0; k < n; k++) {
+      const p0 = smoothed[k];
+      const p1 = smoothed[(k + 1) % n];
+      area2 += p0.x * p1.y - p1.x * p0.y;
+    }
+
+    // Discard tiny interior pinholes (area < 64 px^2) so crossing limbs/tails never punch 1-frame cutouts
+    if (area2 < 0 && -area2 < 128) continue;
+
+    candidates.push({ loop: smoothed, area2 });
+  }
+
+  // Keep the largest outer loop always; discard tiny detached specks (area2 < 48) when other loops exist
+  let maxOuterIdx = -1;
+  let maxOuterArea2 = -1;
+  for (let c = 0; c < candidates.length; c++) {
+    if (candidates[c].area2 > maxOuterArea2) {
+      maxOuterArea2 = candidates[c].area2;
+      maxOuterIdx = c;
+    }
+  }
+
+  const loops: Vec2[][] = [];
+  for (let c = 0; c < candidates.length; c++) {
+    const cand = candidates[c];
+    if (cand.area2 > 0 && cand.area2 < 48 && c !== maxOuterIdx) continue;
+    loops.push(cand.loop);
   }
 
   return loops;
@@ -1575,17 +1609,18 @@ export function buildCatSdf(
   const grids = [gridTorso, gridLimbs, gridHead, gridEars, gridTail, gridWings];
   evaluateGroupPairs(ellipsoids, pairs, grids, cols, rows, gridMinX, gridMinY, step);
 
-  // Combine groups with tailored smooth-min radii (wings use tight k=2.0 for crisp silhouette pop!)
+  // Combine groups with tailored smooth-min radii
   const limbBlend = rig.limbMode === 'ghost' ? 3.2 : 5.2;
   const tailBlend = rig.tailStyle === 'pom' || rig.tailStyle === 'stub' ? 2.2 : 3.0;
+  const earBlend = rig.earStyle === 'roundedCat' ? 3.2 : 2.5;
   for (let i = 0; i < total; i++) {
-    const dTorso = smin(gridTorso[i], gridWings[i], 2.0);
+    const dTorso = smin(gridTorso[i], gridWings[i], 2.8);
     const dLimbs = gridLimbs[i];
     const dHead = gridHead[i];
     const dEars = gridEars[i];
     const dTail = gridTail[i];
 
-    const dHeadEar = smin(dHead, dEars, 2.5);
+    const dHeadEar = smin(dHead, dEars, earBlend);
     const dBody = smin(dTorso, dLimbs, limbBlend);
     const dBodyHead = smin(dBody, dHeadEar, 4.0);
     gridCombined[i] = smin(dBodyHead, dTail, tailBlend);
@@ -1676,6 +1711,7 @@ export function buildCatSdf(
 
   return {
     ellipsoids,
+    pairs,
     silhouetteLoops,
     outlineLoops,
     bounds: { minX, minY, maxX, maxY },

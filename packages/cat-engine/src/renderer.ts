@@ -16,7 +16,6 @@ import {
   clamp,
   cross3,
   dot3,
-  len3,
   lerp,
   lerp3,
   norm3,
@@ -158,54 +157,36 @@ function drawProjectedEllipsoidFill(
   ctx.fill();
 }
 
-interface PainterEntry {
-  depth: number;
-  draw: () => void;
-}
-
-function paintDepthSortedEllipsoids(
+function drawEllipsoidBridge(
   ctx: CanvasRenderingContext2D,
-  scene: CatSdfScene,
-  resolve: (
-    e: ProjectedEllipsoid,
-    legOrdinal: number
-  ) => { color: string; inflate?: number } | null,
-  extraEntries?: PainterEntry[]
+  ea: ProjectedEllipsoid,
+  eb: ProjectedEllipsoid,
+  color: string,
+  inflate = 1.0
 ): void {
-  const legCounts: Record<number, number> = {
-    [PART_LEG_FL]: 0,
-    [PART_LEG_FR]: 0,
-    [PART_LEG_BL]: 0,
-    [PART_LEG_BR]: 0,
-  };
+  const dx = eb.sx - ea.sx;
+  const dy = eb.sy - ea.sy;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 0.25) return;
 
-  const entries: PainterEntry[] = extraEntries ? [...extraEntries] : [];
-  const ellipsoids = scene.ellipsoids;
-  for (let i = 0; i < ellipsoids.length; i++) {
-    const e = ellipsoids[i];
-    let ord = -1;
-    if (
-      e.partMask === PART_LEG_FL ||
-      e.partMask === PART_LEG_FR ||
-      e.partMask === PART_LEG_BL ||
-      e.partMask === PART_LEG_BR
-    ) {
-      ord = legCounts[e.partMask]++;
-    }
-    const spec = resolve(e, ord);
-    if (!spec) continue;
-    const inflate = spec.inflate ?? 1.04;
-    const color = spec.color;
-    entries.push({
-      depth: e.sd,
-      draw: () => drawProjectedEllipsoidFill(ctx, e, color, inflate),
-    });
-  }
+  const nx = -dy / dist;
+  const ny = dx / dist;
+  // Exact 2D support radius of each projected ellipsoid perpendicular to the bridge axis
+  const ra =
+    Math.sqrt(Math.max(0.1, nx * nx * ea.sxx + 2 * nx * ny * ea.sxy + ny * ny * ea.syy)) *
+    inflate;
+  const rb =
+    Math.sqrt(Math.max(0.1, nx * nx * eb.sxx + 2 * nx * ny * eb.sxy + ny * ny * eb.syy)) *
+    inflate;
 
-  entries.sort((a, b) => a.depth - b.depth);
-  for (let i = 0; i < entries.length; i++) {
-    entries[i].draw();
-  }
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(ea.sx + nx * ra, ea.sy + ny * ra);
+  ctx.lineTo(eb.sx + nx * rb, eb.sy + ny * rb);
+  ctx.lineTo(eb.sx - nx * rb, eb.sy - ny * rb);
+  ctx.lineTo(ea.sx - nx * ra, ea.sy - ny * ra);
+  ctx.closePath();
+  ctx.fill();
 }
 
 function drawProjected3DPatch(
@@ -217,20 +198,13 @@ function drawProjected3DPatch(
   angle: number,
   color: string,
   minFacing = -0.15,
-  soft = false,
-  scene?: CatSdfScene,
-  excludeMask = 0,
-  depthBias = 3.0
+  soft = false
 ): void {
   const facing = dot3(normal3D, VIEW_DIR);
   const alpha = smoothstep(minFacing, minFacing + 0.35, facing);
   if (alpha <= 0.01) return;
 
   const p = projectPoint(center3D);
-  if (scene) {
-    const occ = scene.sampleDepthAt(p.x, p.y, excludeMask);
-    if (occ > p.depth + depthBias) return;
-  }
 
   ctx.save();
   ctx.globalAlpha *= alpha;
@@ -257,10 +231,11 @@ function drawProjected3DPatch(
   ctx.restore();
 }
 
-function drawInnerEarTriangle(
+function drawSingleInnerEarTriangle(
   ctx: CanvasRenderingContext2D,
+  ear: { base: Vec3; tip: Vec3 },
+  side: -1 | 1,
   skeleton: SolvedSkeleton,
-  scene: CatSdfScene,
   color: string,
   alphaScale = 0.72,
   lenScale = 1.0,
@@ -273,54 +248,44 @@ function drawInnerEarTriangle(
   const { x: hx, z: hz } = skeleton.headAxes;
   const hs = skeleton.internal.rig.headScale;
 
+  const rawAxis = sub3(ear.tip, ear.base);
+  const tip: Vec3 = {
+    x: ear.base.x + rawAxis.x * lenScale + hx.x * (side * outwardShift * hs),
+    y: ear.base.y + rawAxis.y * lenScale + hx.y * (side * outwardShift * hs),
+    z: ear.base.z + rawAxis.z * lenScale + hx.z * (side * outwardShift * hs),
+  };
+
+  const eUp = norm3(sub3(tip, ear.base));
+  const eSide = norm3(cross3(eUp, hz));
+  const baseCenter = lerp3(ear.base, tip, 0.16);
+  const tipInner = lerp3(ear.base, tip, 0.76);
+  const halfW = 3.8 * hs;
+
+  const pL = projectPoint({
+    x: baseCenter.x - eSide.x * halfW + hz.x * 1.4,
+    y: baseCenter.y - eSide.y * halfW + hz.y * 1.4,
+    z: baseCenter.z - eSide.z * halfW + hz.z * 1.4,
+  });
+  const pR = projectPoint({
+    x: baseCenter.x + eSide.x * halfW + hz.x * 1.4,
+    y: baseCenter.y + eSide.y * halfW + hz.y * 1.4,
+    z: baseCenter.z + eSide.z * halfW + hz.z * 1.4,
+  });
+  const pT = projectPoint({
+    x: tipInner.x + hz.x * 1.4,
+    y: tipInner.y + hz.y * 1.4,
+    z: tipInner.z + hz.z * 1.4,
+  });
+
   ctx.save();
   ctx.fillStyle = color;
   ctx.globalAlpha *= earAlpha;
-
-  for (const [ear, side] of [
-    [skeleton.earL, -1] as const,
-    [skeleton.earR, 1] as const,
-  ]) {
-    const rawAxis = sub3(ear.tip, ear.base);
-    const tip: Vec3 = {
-      x: ear.base.x + rawAxis.x * lenScale + hx.x * (side * outwardShift * hs),
-      y: ear.base.y + rawAxis.y * lenScale + hx.y * (side * outwardShift * hs),
-      z: ear.base.z + rawAxis.z * lenScale + hx.z * (side * outwardShift * hs),
-    };
-    const mid = lerp3(ear.base, tip, 0.46);
-    const pMid = projectPoint(mid);
-    const occ = scene.sampleDepthAt(pMid.x, pMid.y, PART_EAR | PART_HEAD);
-    if (occ > pMid.depth + 3.0) continue;
-
-    const eUp = norm3(sub3(tip, ear.base));
-    const eSide = norm3(cross3(eUp, hz));
-    const baseCenter = lerp3(ear.base, tip, 0.16);
-    const tipInner = lerp3(ear.base, tip, 0.76);
-    const halfW = 3.8 * hs;
-
-    const pL = projectPoint({
-      x: baseCenter.x - eSide.x * halfW + hz.x * 1.4,
-      y: baseCenter.y - eSide.y * halfW + hz.y * 1.4,
-      z: baseCenter.z - eSide.z * halfW + hz.z * 1.4,
-    });
-    const pR = projectPoint({
-      x: baseCenter.x + eSide.x * halfW + hz.x * 1.4,
-      y: baseCenter.y + eSide.y * halfW + hz.y * 1.4,
-      z: baseCenter.z + eSide.z * halfW + hz.z * 1.4,
-    });
-    const pT = projectPoint({
-      x: tipInner.x + hz.x * 1.4,
-      y: tipInner.y + hz.y * 1.4,
-      z: tipInner.z + hz.z * 1.4,
-    });
-
-    ctx.beginPath();
-    ctx.moveTo(pL.x, pL.y);
-    ctx.lineTo(pT.x, pT.y);
-    ctx.lineTo(pR.x, pR.y);
-    ctx.closePath();
-    ctx.fill();
-  }
+  ctx.beginPath();
+  ctx.moveTo(pL.x, pL.y);
+  ctx.lineTo(pT.x, pT.y);
+  ctx.lineTo(pR.x, pR.y);
+  ctx.closePath();
+  ctx.fill();
   ctx.restore();
 }
 
@@ -331,141 +296,1116 @@ function drawCoatPatterns(
   coat: CoatStyle
 ): void {
   const rig = skeleton.internal.rig ?? DEFAULT_CAT_RIG;
-  const { transform, spineMid, backNormal, headPoint, tailRadius } = skeleton.internal;
+  const { transform, spineMid, backNormal, headPoint } = skeleton.internal;
   const bodyRight = transform.dir({ x: 1, y: 0, z: 0 });
   const bodyUp = transform.dir({ x: 0, y: 1, z: 0 });
   const bodyFwd = transform.dir({ x: 0, y: 0, z: 1 });
+  const { x: hx, y: hy, z: hz } = skeleton.headAxes;
+  const hs = rig.headScale;
 
-  // Solid coats with subtle signature charm (White pink inner ears, British Shorthair plush sheen)
-  if (coat.pattern === 'solid') {
-    if (coat.id === 'white' && coat.innerEarColor) {
-      drawInnerEarTriangle(ctx, skeleton, scene, coat.innerEarColor, 0.78);
-    } else if (coat.id === 'british') {
-      // Soft lighter slate plush sheen on chest and chubby jowl cheeks
+  // Solid monochrome void coat requires no extra internal layer fills
+  if (coat.pattern === 'solid' && coat.id === 'black') {
+    return;
+  }
+
+  // Ghost Cat: vertical spectral gradient from milky white head -> misty ice-blue scalloped hem
+  if (coat.pattern === 'ghost') {
+    ctx.save();
+    const { minY, maxY } = scene.bounds;
+    const grad = ctx.createLinearGradient(0, minY, 0, maxY);
+    grad.addColorStop(0, 'rgba(248, 251, 255, 0.95)');
+    grad.addColorStop(0.52, 'rgba(235, 244, 255, 0.82)');
+    grad.addColorStop(0.82, 'rgba(184, 214, 246, 0.78)');
+    grad.addColorStop(1, 'rgba(154, 196, 242, 0.62)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(
+      scene.bounds.minX - 10,
+      minY - 10,
+      scene.bounds.maxX - scene.bounds.minX + 20,
+      maxY - minY + 20
+    );
+
+    const pBelly = projectPoint(quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.45));
+    const glow = ctx.createRadialGradient(pBelly.x, pBelly.y + 18, 4, pBelly.x, pBelly.y + 14, 44);
+    glow.addColorStop(0, 'rgba(162, 206, 248, 0.36)');
+    glow.addColorStop(1, 'rgba(162, 206, 248, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(pBelly.x, pBelly.y + 14, 44, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 1. Partition scene.ellipsoids by anatomical part (zero scalar depth sorting!)
+  // ---------------------------------------------------------------------------
+  const torsoEllipsoids: ProjectedEllipsoid[] = [];
+  const headEllipsoids: ProjectedEllipsoid[] = [];
+  const beakEllipsoids: ProjectedEllipsoid[] = [];
+  const wingEllipsoids: ProjectedEllipsoid[] = [];
+  const earEllipsoids: ProjectedEllipsoid[] = [];
+  const legMap: Record<number, ProjectedEllipsoid[]> = {
+    [PART_LEG_FL]: [],
+    [PART_LEG_FR]: [],
+    [PART_LEG_BL]: [],
+    [PART_LEG_BR]: [],
+  };
+
+  for (let i = 0; i < scene.ellipsoids.length; i++) {
+    const e = scene.ellipsoids[i];
+    switch (e.partMask) {
+      case PART_TORSO:
+        torsoEllipsoids.push(e);
+        break;
+      case PART_HEAD:
+        headEllipsoids.push(e);
+        break;
+      case PART_BEAK:
+        beakEllipsoids.push(e);
+        break;
+      case PART_WING:
+        wingEllipsoids.push(e);
+        break;
+      case PART_EAR:
+        earEllipsoids.push(e);
+        break;
+      case PART_LEG_FL:
+      case PART_LEG_FR:
+      case PART_LEG_BL:
+      case PART_LEG_BR:
+        legMap[e.partMask].push(e);
+        break;
+    }
+  }
+
+  const earHalf = Math.floor(earEllipsoids.length / 2);
+  const leftEarEllipsoids = earEllipsoids.slice(0, earHalf);
+  const rightEarEllipsoids = earEllipsoids.slice(earHalf);
+
+  const wingHalf = Math.floor(wingEllipsoids.length / 2);
+  const leftWingEllipsoids = wingEllipsoids.slice(0, wingHalf);
+  const rightWingEllipsoids = wingEllipsoids.slice(wingHalf);
+
+  // ---------------------------------------------------------------------------
+  // 2. Deterministic 3D Visibility Classification (Body/Head Orientation ONLY!)
+  // ---------------------------------------------------------------------------
+  const headInFront =
+    projectPoint(skeleton.head).depth >= projectPoint(skeleton.spine).depth;
+  const beakInFront = dot3(hz, VIEW_DIR) >= -0.05;
+
+  interface LegBucketEntry {
+    mask: number;
+    side: -1 | 1;
+    front: boolean;
+    leg: SolvedLeg;
+    ellipsoids: ProjectedEllipsoid[];
+    dot: number;
+  }
+
+  const farLegs: LegBucketEntry[] = [];
+  const nearLegs: LegBucketEntry[] = [];
+  const legSpecs: Array<{ mask: number; side: -1 | 1; front: boolean; leg: SolvedLeg }> = [
+    { mask: PART_LEG_FL, side: -1, front: true, leg: skeleton.legFL },
+    { mask: PART_LEG_FR, side: 1, front: true, leg: skeleton.legFR },
+    { mask: PART_LEG_BL, side: -1, front: false, leg: skeleton.legBL },
+    { mask: PART_LEG_BR, side: 1, front: false, leg: skeleton.legBR },
+  ];
+
+  for (let i = 0; i < legSpecs.length; i++) {
+    const spec = legSpecs[i];
+    const list = legMap[spec.mask];
+    if (list.length === 0) continue;
+    // Horizontal body-frame outward direction (zero elevation bias, zero stride flicker!)
+    const uLeg = norm3({
+      x: bodyRight.x * (spec.side * 0.85) + bodyFwd.x * (spec.front ? 0.52 : -0.52),
+      y: bodyRight.y * (spec.side * 0.85) + bodyFwd.y * (spec.front ? 0.52 : -0.52),
+      z: bodyRight.z * (spec.side * 0.85) + bodyFwd.z * (spec.front ? 0.52 : -0.52),
+    });
+    const dot = dot3(uLeg, VIEW_DIR);
+    const entry: LegBucketEntry = { ...spec, ellipsoids: list, dot };
+    if (dot >= 0) nearLegs.push(entry);
+    else farLegs.push(entry);
+  }
+  farLegs.sort((a, b) => a.dot - b.dot);
+  nearLegs.sort((a, b) => a.dot - b.dot);
+
+  // Ear vs Skull visibility classification
+  interface EarBucketEntry {
+    side: -1 | 1;
+    ear: { base: Vec3; tip: Vec3 };
+    ellipsoids: ProjectedEllipsoid[];
+    dot: number;
+  }
+  const farEars: EarBucketEntry[] = [];
+  const nearEars: EarBucketEntry[] = [];
+  for (const [side, ear, list] of [
+    [-1, skeleton.earL, leftEarEllipsoids] as const,
+    [1, skeleton.earR, rightEarEllipsoids] as const,
+  ]) {
+    if (list.length === 0) continue;
+    const uEar = norm3({
+      x: hx.x * (side * 0.88) + hy.x * 0.32 - hz.x * 0.35,
+      y: hx.y * (side * 0.88) + hy.y * 0.32 - hz.y * 0.35,
+      z: hx.z * (side * 0.88) + hy.z * 0.32 - hz.z * 0.35,
+    });
+    const dot = dot3(uEar, VIEW_DIR);
+    const entry: EarBucketEntry = { side, ear, ellipsoids: list, dot };
+    if (dot >= 0) nearEars.push(entry);
+    else farEars.push(entry);
+  }
+  farEars.sort((a, b) => a.dot - b.dot);
+  nearEars.sort((a, b) => a.dot - b.dot);
+
+  // Duck wing visibility classification
+  const duckWings = rig.id === 'duck' ? getDuckWingTransforms(skeleton) : [];
+  interface WingBucketEntry {
+    side: -1 | 1;
+    transform: (typeof duckWings)[number];
+    ellipsoids: ProjectedEllipsoid[];
+    dot: number;
+  }
+  const farWings: WingBucketEntry[] = [];
+  const nearWings: WingBucketEntry[] = [];
+  if (duckWings.length === 2) {
+    for (let i = 0; i < 2; i++) {
+      const w = duckWings[i];
+      const list = w.side < 0 ? leftWingEllipsoids : rightWingEllipsoids;
+      const dot = dot3(
+        { x: bodyRight.x * w.side, y: bodyRight.y * w.side, z: bodyRight.z * w.side },
+        VIEW_DIR
+      );
+      const entry: WingBucketEntry = { side: w.side, transform: w, ellipsoids: list, dot };
+      if (dot >= 0) nearWings.push(entry);
+      else farWings.push(entry);
+    }
+  }
+
+  // Tail chain split into BACK_TAIL vs FRONT_TAIL relative to pelvis
+  const tailChain = getSpeciesTailChain(skeleton, rig, true);
+  const tailProj = tailChain.points.map((pt) => projectPoint(pt));
+  const tailIsFront: boolean[] = new Array(tailChain.points.length);
+  const backTailIdxs: number[] = [];
+  const frontTailIdxs: number[] = [];
+  for (let i = 0; i < tailChain.points.length; i++) {
+    const isFront = dot3(sub3(tailChain.points[i], skeleton.pelvis), VIEW_DIR) >= 0;
+    tailIsFront[i] = isFront;
+    if (isFront) frontTailIdxs.push(i);
+    else backTailIdxs.push(i);
+  }
+  backTailIdxs.sort((a, b) => tailProj[a].depth - tailProj[b].depth);
+  frontTailIdxs.sort((a, b) => tailProj[a].depth - tailProj[b].depth);
+
+  // ---------------------------------------------------------------------------
+  // 3. Layer Renderers
+  // ---------------------------------------------------------------------------
+
+  const drawTailLayer = (idxs: number[], isFrontBucket: boolean): void => {
+    if (idxs.length === 0) return;
+    const n = tailChain.points.length;
+
+    const getTailBaseColor = (idx: number): string => {
+      if (coat.pattern === 'bunny') return '#FFFFFF';
+      if (coat.pattern === 'panda') return coat.patchColor ?? '#1A1A1E';
+      if (coat.pattern === 'calico' && coat.patchColor && coat.secondaryPatchColor) {
+        const u = idx / Math.max(1, n - 1);
+        if (u > 0.62) return coat.secondaryPatchColor;
+        if (u >= 0.3) return coat.patchColor;
+      }
+      return coat.fur;
+    };
+
+    ctx.save();
+    ctx.lineCap = 'round';
+
+    // Sub-pass A: smooth connected base fur for this depth bucket
+    for (let k = 0; k < idxs.length; k++) {
+      const i = idxs[k];
+      const p = tailProj[i];
+      const r = tailChain.radii[i] * 1.06;
+      const col = getTailBaseColor(i);
+
+      if (i > 0 && tailIsFront[i - 1] === isFrontBucket) {
+        const pPrev = tailProj[i - 1];
+        const rPrev = tailChain.radii[i - 1] * 1.06;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = rPrev + r;
+        ctx.beginPath();
+        ctx.moveTo(pPrev.x, pPrev.y);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+      }
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, TAU);
+      ctx.fill();
+
+      // Siamese smooth chocolate gradient overlay atomically on each segment
+      if (coat.pattern === 'siamese' && coat.pointColor) {
+        const u = i / Math.max(1, n - 1);
+        const t = smoothstep(0.22, 0.82, u);
+        if (t > 0.01) {
+          ctx.save();
+          ctx.globalAlpha *= t * 0.96;
+          if (i > 0 && tailIsFront[i - 1] === isFrontBucket) {
+            const pPrev = tailProj[i - 1];
+            const rPrev = tailChain.radii[i - 1] * 1.08;
+            ctx.strokeStyle = coat.pointColor;
+            ctx.lineWidth = rPrev + r * 1.04;
+            ctx.beginPath();
+            ctx.moveTo(pPrev.x, pPrev.y);
+            ctx.lineTo(p.x, p.y);
+            ctx.stroke();
+          }
+          ctx.fillStyle = coat.pointColor;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r * 1.04, 0, TAU);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+    }
+
+    // Sub-pass B: stripes / rings / inner coil atomically inside this same depth bucket
+    if (coat.pattern === 'tabby' && coat.stripeColor) {
+      ctx.strokeStyle = coat.stripeColor;
+      ctx.globalAlpha *= 0.82;
+      for (let k = 0; k < idxs.length; k++) {
+        const i = idxs[k];
+        if (i < 4 || i >= n - 2 || i % 4 !== 0) continue;
+        const pPrev = tailProj[Math.max(0, i - 2)];
+        const pCur = tailProj[i];
+        const pNext = tailProj[Math.min(n - 1, i + 2)];
+        const tx = pNext.x - pPrev.x;
+        const ty = pNext.y - pPrev.y;
+        const tl = Math.hypot(tx, ty);
+        if (tl < 0.5) continue;
+        const nx = -ty / tl;
+        const ny = tx / tl;
+        const r = tailChain.radii[i] * 0.96;
+        ctx.lineWidth = Math.max(1.8, r * 0.62);
+        ctx.beginPath();
+        ctx.moveTo(pCur.x - nx * r, pCur.y - ny * r);
+        ctx.lineTo(pCur.x + nx * r, pCur.y + ny * r);
+        ctx.stroke();
+      }
+    } else if (coat.pattern === 'redPanda') {
+      const dark = coat.pointColor ?? '#3A1E15';
+      ctx.strokeStyle = dark;
+      for (let k = 0; k < idxs.length; k++) {
+        const i = idxs[k];
+        if (i >= 4 && i < n - 2 && i % 4 === 0) {
+          const pPrev = tailProj[Math.max(0, i - 2)];
+          const pCur = tailProj[i];
+          const pNext = tailProj[Math.min(n - 1, i + 2)];
+          const tx = pNext.x - pPrev.x;
+          const ty = pNext.y - pPrev.y;
+          const tl = Math.hypot(tx, ty);
+          if (tl < 0.4) continue;
+          const nx = -ty / tl;
+          const ny = tx / tl;
+          const r = tailChain.radii[i] * 1.06;
+          ctx.lineWidth = Math.max(4.6, r * 0.54);
+          ctx.beginPath();
+          ctx.moveTo(pCur.x - nx * r, pCur.y - ny * r);
+          ctx.lineTo(pCur.x + nx * r, pCur.y + ny * r);
+          ctx.stroke();
+        }
+        if (i === n - 1) {
+          const pTip = tailProj[i];
+          ctx.fillStyle = dark;
+          ctx.beginPath();
+          ctx.arc(pTip.x, pTip.y, tailChain.radii[i] * 1.08, 0, TAU);
+          ctx.fill();
+        }
+      }
+    } else if (coat.pattern === 'shiba' && n >= 4) {
+      const cream = coat.bibColor ?? '#FAF1DE';
+      ctx.strokeStyle = cream;
+      ctx.lineWidth = 5.4;
+      ctx.globalAlpha *= 0.88;
+      for (let k = 0; k < idxs.length; k++) {
+        const i = idxs[k];
+        if (i < 2 || i >= n - 1) continue;
+        const pCur = tailProj[i];
+        if (i > 2 && tailIsFront[i - 1] === isFrontBucket) {
+          const pPrev = tailProj[i - 1];
+          ctx.beginPath();
+          ctx.moveTo(pPrev.x, pPrev.y + 1.8);
+          ctx.lineTo(pCur.x, pCur.y + 1.8);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = cream;
+          ctx.beginPath();
+          ctx.arc(pCur.x, pCur.y + 1.8, 2.7, 0, TAU);
+          ctx.fill();
+        }
+      }
+    }
+
+    ctx.restore();
+  };
+
+  const drawWingsLayer = (wings: WingBucketEntry[]): void => {
+    if (wings.length === 0) return;
+    for (let i = 0; i < wings.length; i++) {
+      const entry = wings[i];
+      const list = entry.ellipsoids;
+      for (let j = 0; j < list.length; j++) {
+        drawProjectedEllipsoidFill(ctx, list[j], coat.fur, 1.03);
+      }
+      if (list.length >= 2) {
+        drawEllipsoidBridge(ctx, list[0], list[1], coat.fur, 1.03);
+      }
+
+      // Feathered wing contour arc smoothly faded by 3D wing normal (no binary depth culling!)
+      const w = entry.transform;
+      const wingNormal: Vec3 = {
+        x: w.right.x * w.side,
+        y: w.right.y * w.side,
+        z: w.right.z * w.side,
+      };
+      const facing = dot3(wingNormal, VIEW_DIR);
+      const wAlpha = smoothstep(-0.08, 0.34, facing);
+      if (wAlpha <= 0.01) continue;
+
+      const pWing = projectPoint(w.center);
+      const fwd2d = projectDir2D(w.fwd);
+      const ang = Math.atan2(fwd2d.y, fwd2d.x);
+      ctx.save();
+      ctx.globalAlpha *= 0.72 * wAlpha;
+      ctx.translate(pWing.x, pWing.y);
+      ctx.rotate(ang);
+      ctx.strokeStyle = coat.rim;
+      ctx.lineWidth = 1.9;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, 0.5, 11.0, 0.15, Math.PI - 0.12);
+      ctx.stroke();
+      ctx.lineWidth = 1.35;
+      ctx.beginPath();
+      ctx.moveTo(-4.5, 4.5);
+      ctx.quadraticCurveTo(-8.5, 3.0, -10.5, 0.5);
+      ctx.moveTo(-1.0, 7.2);
+      ctx.quadraticCurveTo(-5.5, 6.2, -8.2, 3.8);
+      ctx.stroke();
+      ctx.restore();
+    }
+  };
+
+  // Limb coloring rules per species/coat
+  const getLegColorSpec = (): {
+    upperColor: string;
+    sockColor: string;
+    sockStart: number;
+    upperInflate: number;
+    sockInflate: number;
+  } => {
+    switch (coat.pattern) {
+      case 'panda': {
+        const black = coat.patchColor ?? '#1A1A1E';
+        return {
+          upperColor: black,
+          sockColor: black,
+          sockStart: 0,
+          upperInflate: 1.02,
+          sockInflate: 1.02,
+        };
+      }
+      case 'redPanda': {
+        const dark = coat.pointColor ?? '#3A1E15';
+        return {
+          upperColor: dark,
+          sockColor: dark,
+          sockStart: 0,
+          upperInflate: 1.04,
+          sockInflate: 1.04,
+        };
+      }
+      case 'duck':
+        return {
+          upperColor: coat.fur,
+          sockColor: coat.beakColor ?? '#F59B23',
+          sockStart: 3,
+          upperInflate: 1.02,
+          sockInflate: 1.06,
+        };
+      case 'corgi':
+        return {
+          upperColor: coat.fur,
+          sockColor: coat.bibColor ?? '#FFFDF8',
+          sockStart: 4,
+          upperInflate: 1.02,
+          sockInflate: 1.06,
+        };
+      case 'tuxedo':
+        return {
+          upperColor: coat.fur,
+          sockColor: coat.bibColor ?? '#F6F5F0',
+          sockStart: 4,
+          upperInflate: 1.02,
+          sockInflate: 1.06,
+        };
+      case 'shiba':
+        return {
+          upperColor: coat.fur,
+          sockColor: coat.bibColor ?? '#FAF1DE',
+          sockStart: 4,
+          upperInflate: 1.02,
+          sockInflate: 1.06,
+        };
+      case 'siamese':
+        return {
+          upperColor: coat.fur,
+          sockColor: coat.pointColor ?? '#443226',
+          sockStart: 3,
+          upperInflate: 1.02,
+          sockInflate: 1.06,
+        };
+      case 'capybara':
+        return {
+          upperColor: coat.fur,
+          sockColor: coat.pointColor ?? '#4B3524',
+          sockStart: 5,
+          upperInflate: 1.02,
+          sockInflate: 1.06,
+        };
+      default:
+        return {
+          upperColor: coat.fur,
+          sockColor: coat.fur,
+          sockStart: 7,
+          upperInflate: 1.02,
+          sockInflate: 1.02,
+        };
+    }
+  };
+
+  const legStyle = getLegColorSpec();
+
+  const drawLegsLayer = (legs: LegBucketEntry[]): void => {
+    for (let i = 0; i < legs.length; i++) {
+      const entry = legs[i];
+      const list = entry.ellipsoids;
+      const chainEnd = Math.min(list.length, 7);
+
+      // Extra bolster ellipsoids (e.g., bunny hind haunch at index 7)
+      for (let k = 7; k < list.length; k++) {
+        drawProjectedEllipsoidFill(ctx, list[k], legStyle.upperColor, legStyle.upperInflate);
+      }
+
+      // Upper limb segment: 0 .. sockStart - 1 (connected smoothly with zero bead gaps)
+      const upperEnd = Math.min(chainEnd, legStyle.sockStart);
+      for (let k = 0; k < upperEnd; k++) {
+        drawProjectedEllipsoidFill(ctx, list[k], legStyle.upperColor, legStyle.upperInflate);
+        if (k + 1 < chainEnd) {
+          drawEllipsoidBridge(
+            ctx,
+            list[k],
+            list[k + 1],
+            legStyle.upperColor,
+            legStyle.upperInflate
+          );
+        }
+      }
+
+      // Lower sock / point segment: sockStart .. 6
+      for (let k = legStyle.sockStart; k < chainEnd; k++) {
+        drawProjectedEllipsoidFill(ctx, list[k], legStyle.sockColor, legStyle.sockInflate);
+        if (k + 1 < chainEnd) {
+          drawEllipsoidBridge(
+            ctx,
+            list[k],
+            list[k + 1],
+            legStyle.sockColor,
+            legStyle.sockInflate
+          );
+        }
+      }
+
+      // Duck fanned toe-webbing lines drawn directly inside the leg's own depth layer
+      if (coat.pattern === 'duck') {
+        const pPaw = projectPoint(entry.leg.paw);
+        const pToe = projectPoint(entry.leg.toe);
+        const dirX = pToe.x - pPaw.x;
+        const dirY = pToe.y - pPaw.y;
+        const dLen = Math.hypot(dirX, dirY);
+        if (dLen >= 0.8) {
+          const fx = dirX / dLen;
+          const fy = dirY / dLen;
+          const rx = -fy;
+          const ry = fx;
+          ctx.save();
+          ctx.strokeStyle = '#B8640C';
+          ctx.lineWidth = 1.25;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          for (const spread of [-0.45, 0, 0.45]) {
+            ctx.moveTo(pPaw.x + fx * 1.5, pPaw.y + fy * 1.5);
+            ctx.lineTo(
+              pToe.x + fx * 1.8 + rx * spread * 6.0,
+              pToe.y + fy * 1.8 + ry * spread * 6.0
+            );
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
+  };
+
+  const drawTorsoLayer = (): void => {
+    // 1. Solid torso base fill (cleanly occludes FAR_LEGS, FAR_WINGS, BACK_TAIL, and rear HEAD)
+    for (let i = 0; i < torsoEllipsoids.length; i++) {
+      drawProjectedEllipsoidFill(ctx, torsoEllipsoids[i], coat.fur, 1.03);
+    }
+    // Bridge consecutive spine spheres (0..5) and neck chain so zero seams leak between far/near layers
+    for (let i = 0; i < Math.min(5, torsoEllipsoids.length - 1); i++) {
+      drawEllipsoidBridge(ctx, torsoEllipsoids[i], torsoEllipsoids[i + 1], coat.fur, 1.03);
+    }
+    if (torsoEllipsoids.length >= 9) {
+      const neckStart = torsoEllipsoids.length - 3;
+      drawEllipsoidBridge(ctx, torsoEllipsoids[5], torsoEllipsoids[neckStart], coat.fur, 1.03);
+      drawEllipsoidBridge(
+        ctx,
+        torsoEllipsoids[neckStart],
+        torsoEllipsoids[neckStart + 1],
+        coat.fur,
+        1.03
+      );
+      drawEllipsoidBridge(
+        ctx,
+        torsoEllipsoids[neckStart + 1],
+        torsoEllipsoids[neckStart + 2],
+        coat.fur,
+        1.03
+      );
+    }
+
+    // 2. ALL torso surface markings painted directly in the TORSO layer (zero binary sampleDepthAt!)
+    if (coat.id === 'british') {
       const plush = 'rgba(154, 168, 184, 0.36)';
       const chestFront: Vec3 = {
         x: skeleton.chest.x + bodyFwd.x * 11.5 - backNormal.x * 2.5,
         y: skeleton.chest.y + bodyFwd.y * 11.5 - backNormal.y * 2.5,
         z: skeleton.chest.z + bodyFwd.z * 11.5 - backNormal.z * 2.5,
       };
+      drawProjected3DPatch(ctx, chestFront, bodyFwd, 11.5, 10.0, 0, plush, 0.05, true);
+      return;
+    }
+
+    if (coat.pattern === 'tabby' && coat.stripeColor) {
+      const stripe = coat.stripeColor;
+      const backDir2D = projectDir2D(backNormal);
+      const stripeU = [0.16, 0.38, 0.6, 0.8];
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = stripe;
+      ctx.globalAlpha *= 0.74;
+      for (let i = 0; i < stripeU.length; i++) {
+        const u = stripeU[i];
+        const spinePt = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, u);
+        const topPt: Vec3 = {
+          x: spinePt.x + backNormal.x * 17.2,
+          y: spinePt.y + backNormal.y * 17.2,
+          z: spinePt.z + backNormal.z * 17.2,
+        };
+        const leftFlank: Vec3 = {
+          x: spinePt.x - bodyRight.x * 15.8 + backNormal.x * 4.5,
+          y: spinePt.y - bodyRight.y * 15.8 + backNormal.y * 4.5,
+          z: spinePt.z - bodyRight.z * 15.8 + backNormal.z * 4.5,
+        };
+        const rightFlank: Vec3 = {
+          x: spinePt.x + bodyRight.x * 15.8 + backNormal.x * 4.5,
+          y: spinePt.y + bodyRight.y * 15.8 + backNormal.y * 4.5,
+          z: spinePt.z + bodyRight.z * 15.8 + backNormal.z * 4.5,
+        };
+        const pTop = projectPoint(topPt);
+        const pL = projectPoint(leftFlank);
+        const pR = projectPoint(rightFlank);
+
+        ctx.lineWidth = i === 1 || i === 2 ? 3.5 : 2.9;
+        ctx.beginPath();
+        ctx.moveTo(pL.x, pL.y);
+        ctx.quadraticCurveTo(
+          pTop.x + backDir2D.x * 1.8,
+          pTop.y + backDir2D.y * 1.8,
+          pR.x,
+          pR.y
+        );
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      const chestFront: Vec3 = {
+        x: skeleton.chest.x + bodyFwd.x * 10.5 - backNormal.x * 2,
+        y: skeleton.chest.y + bodyFwd.y * 10.5 - backNormal.y * 2,
+        z: skeleton.chest.z + bodyFwd.z * 10.5 - backNormal.z * 2,
+      };
       drawProjected3DPatch(
         ctx,
         chestFront,
         bodyFwd,
-        11.5,
-        10.0,
+        8.8,
+        7.8,
         0,
-        plush,
-        0.05,
-        true,
-        scene,
-        PART_TORSO
+        coat.id === 'greyTabby'
+          ? 'rgba(232, 236, 242, 0.36)'
+          : 'rgba(255, 224, 178, 0.35)',
+        0.08,
+        true
       );
+      return;
+    }
+
+    if (coat.pattern === 'tuxedo' && coat.bibColor) {
+      const bib = coat.bibColor;
+      const bibCenter: Vec3 = {
+        x: skeleton.chest.x + bodyFwd.x * 10.2 - backNormal.x * 3.8,
+        y: skeleton.chest.y + bodyFwd.y * 10.2 - backNormal.y * 3.8,
+        z: skeleton.chest.z + bodyFwd.z * 10.2 - backNormal.z * 3.8,
+      };
+      const bibNormal = norm3({
+        x: bodyFwd.x * 0.85 - backNormal.x * 0.52,
+        y: bodyFwd.y * 0.85 - backNormal.y * 0.52,
+        z: bodyFwd.z * 0.85 - backNormal.z * 0.52,
+      });
+      drawProjected3DPatch(ctx, bibCenter, bibNormal, 9.4, 10.8, 0, bib, 0.04, false);
+
+      const bellyPt = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.55);
+      const bellyCenter: Vec3 = {
+        x: bellyPt.x - backNormal.x * 10.2,
+        y: bellyPt.y - backNormal.y * 10.2,
+        z: bellyPt.z - backNormal.z * 10.2,
+      };
+      drawProjected3DPatch(
+        ctx,
+        bellyCenter,
+        { x: -backNormal.x, y: -backNormal.y, z: -backNormal.z },
+        7.4,
+        5.6,
+        0,
+        bib,
+        -0.02,
+        false
+      );
+      return;
+    }
+
+    if (coat.pattern === 'calico' && coat.patchColor && coat.secondaryPatchColor) {
+      const orange = coat.patchColor;
+      const dark = coat.secondaryPatchColor;
+
+      const midBackPt = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.56);
+      const orangeSaddle: Vec3 = {
+        x: midBackPt.x - bodyRight.x * 7.8 + backNormal.x * 13.5,
+        y: midBackPt.y - bodyRight.y * 7.8 + backNormal.y * 13.5,
+        z: midBackPt.z - bodyRight.z * 7.8 + backNormal.z * 13.5,
+      };
+      const orangeNormal = norm3({
+        x: -bodyRight.x * 0.55 + backNormal.x * 0.84,
+        y: -bodyRight.y * 0.55 + backNormal.y * 0.84,
+        z: -bodyRight.z * 0.55 + backNormal.z * 0.84,
+      });
+      drawProjected3DPatch(ctx, orangeSaddle, orangeNormal, 16.8, 13.4, -0.22, orange, -0.22, false);
+
+      const shoulderPt = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.78);
+      const orangeRight: Vec3 = {
+        x: shoulderPt.x + bodyRight.x * 8.6 + backNormal.x * 10.5,
+        y: shoulderPt.y + bodyRight.y * 8.6 + backNormal.y * 10.5,
+        z: shoulderPt.z + bodyRight.z * 8.6 + backNormal.z * 10.5,
+      };
+      const orangeRightNorm = norm3({
+        x: bodyRight.x * 0.72 + backNormal.x * 0.68,
+        y: bodyRight.y * 0.72 + backNormal.y * 0.68,
+        z: bodyRight.z * 0.72 + backNormal.z * 0.68,
+      });
+      drawProjected3DPatch(ctx, orangeRight, orangeRightNorm, 13.6, 11.0, 0.18, orange, -0.18, false);
+
+      const rumpPt = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.16);
+      const darkSaddle: Vec3 = {
+        x: rumpPt.x + bodyRight.x * 7.2 + backNormal.x * 13.0,
+        y: rumpPt.y + bodyRight.y * 7.2 + backNormal.y * 13.0,
+        z: rumpPt.z + bodyRight.z * 7.2 + backNormal.z * 13.0,
+      };
+      const darkNormal = norm3({
+        x: bodyRight.x * 0.58 + backNormal.x * 0.81,
+        y: bodyRight.y * 0.58 + backNormal.y * 0.81,
+        z: bodyRight.z * 0.58 + backNormal.z * 0.81,
+      });
+      drawProjected3DPatch(ctx, darkSaddle, darkNormal, 16.2, 13.2, 0.26, dark, -0.22, false);
+
+      const darkLeft: Vec3 = {
+        x: rumpPt.x - bodyRight.x * 9.5 + backNormal.x * 7.2,
+        y: rumpPt.y - bodyRight.y * 9.5 + backNormal.y * 7.2,
+        z: rumpPt.z - bodyRight.z * 9.5 + backNormal.z * 7.2,
+      };
+      drawProjected3DPatch(
+        ctx,
+        darkLeft,
+        norm3({
+          x: -bodyRight.x * 0.78 + backNormal.x * 0.62,
+          y: -bodyRight.y * 0.78 + backNormal.y * 0.62,
+          z: -bodyRight.z * 0.78 + backNormal.z * 0.62,
+        }),
+        12.4,
+        10.0,
+        -0.2,
+        dark,
+        -0.12,
+        false
+      );
+      return;
+    }
+
+    if (coat.pattern === 'shiba') {
+      const cream = coat.bibColor ?? '#FAF1DE';
+      const bibCenter: Vec3 = {
+        x: skeleton.chest.x + bodyFwd.x * 10.0 - backNormal.x * 4.0,
+        y: skeleton.chest.y + bodyFwd.y * 10.0 - backNormal.y * 4.0,
+        z: skeleton.chest.z + bodyFwd.z * 10.0 - backNormal.z * 4.0,
+      };
+      const bibNormal = norm3({
+        x: bodyFwd.x * 0.85 - backNormal.x * 0.52,
+        y: bodyFwd.y * 0.85 - backNormal.y * 0.52,
+        z: bodyFwd.z * 0.85 - backNormal.z * 0.52,
+      });
+      drawProjected3DPatch(ctx, bibCenter, bibNormal, 11.8, 12.2, 0, cream, 0.04, false);
+
+      const bellyPt = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.48);
+      const bellyCenter: Vec3 = {
+        x: bellyPt.x - backNormal.x * 11.4,
+        y: bellyPt.y - backNormal.y * 11.4,
+        z: bellyPt.z - backNormal.z * 11.4,
+      };
+      drawProjected3DPatch(
+        ctx,
+        bellyCenter,
+        { x: -backNormal.x, y: -backNormal.y, z: -backNormal.z },
+        11.4,
+        7.8,
+        0,
+        cream,
+        -0.05,
+        false
+      );
+      return;
+    }
+
+    if (coat.pattern === 'corgi') {
+      const white = coat.bibColor ?? '#FFFDF8';
+
+      // Bilateral plump peach/heart rump breeching (tightened minFacing = 0.10 + soft fade)
+      const rumpDir: Vec3 = { x: -bodyFwd.x, y: -bodyFwd.y, z: -bodyFwd.z };
+      const rumpFacing = dot3(rumpDir, VIEW_DIR);
       for (const side of [-1, 1] as const) {
-        const cheekPos = headPoint(side * 16.5, -6.4, 6.2);
-        const cheekNorm = norm3({
-          x: skeleton.headAxes.x.x * (side * 0.65) + skeleton.headAxes.z.x * 0.75,
-          y: skeleton.headAxes.x.y * (side * 0.65) + skeleton.headAxes.z.y * 0.75,
-          z: skeleton.headAxes.x.z * (side * 0.65) + skeleton.headAxes.z.z * 0.75,
+        const lobeBreech: Vec3 = {
+          x:
+            skeleton.pelvis.x +
+            bodyRight.x * (side * 6.4) -
+            bodyFwd.x * 14.5 -
+            bodyUp.x * 2.2,
+          y:
+            skeleton.pelvis.y +
+            bodyRight.y * (side * 6.4) -
+            bodyFwd.y * 14.5 -
+            bodyUp.y * 2.2,
+          z:
+            skeleton.pelvis.z +
+            bodyRight.z * (side * 6.4) -
+            bodyFwd.z * 14.5 -
+            bodyUp.z * 2.2,
+        };
+        const lobeNorm = norm3({
+          x: rumpDir.x * 0.8 + bodyRight.x * (side * 0.45) - bodyUp.x * 0.35,
+          y: rumpDir.y * 0.8 + bodyRight.y * (side * 0.45) - bodyUp.y * 0.35,
+          z: rumpDir.z * 0.8 + bodyRight.z * (side * 0.45) - bodyUp.z * 0.35,
         });
         drawProjected3DPatch(
           ctx,
-          cheekPos,
-          cheekNorm,
-          10.2,
-          7.8,
-          side * 0.1,
-          plush,
-          0.08,
-          true,
-          scene,
-          PART_HEAD
+          lobeBreech,
+          lobeNorm,
+          8.6,
+          9.4,
+          side * 0.12,
+          white,
+          0.1,
+          true
         );
       }
-    }
-    return;
-  }
 
-  if (coat.pattern === 'tabby' && coat.stripeColor) {
-    const stripe = coat.stripeColor;
-    ctx.save();
-    ctx.lineCap = 'round';
-
-    // 4 graceful dorsal mackerel saddle bands hugging the top spine (no floating belly barcodes!)
-    const backDir2D = projectDir2D(backNormal);
-    const stripeU = [0.16, 0.38, 0.6, 0.8];
-
-    ctx.strokeStyle = stripe;
-    for (let i = 0; i < stripeU.length; i++) {
-      const u = stripeU[i];
-      const spinePt = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, u);
-      const topPt: Vec3 = {
-        x: spinePt.x + backNormal.x * 17.2,
-        y: spinePt.y + backNormal.y * 17.2,
-        z: spinePt.z + backNormal.z * 17.2,
-      };
-      const leftFlank: Vec3 = {
-        x: spinePt.x - bodyRight.x * 15.8 + backNormal.x * 4.5,
-        y: spinePt.y - bodyRight.y * 15.8 + backNormal.y * 4.5,
-        z: spinePt.z - bodyRight.z * 15.8 + backNormal.z * 4.5,
-      };
-      const rightFlank: Vec3 = {
-        x: spinePt.x + bodyRight.x * 15.8 + backNormal.x * 4.5,
-        y: spinePt.y + bodyRight.y * 15.8 + backNormal.y * 4.5,
-        z: spinePt.z + bodyRight.z * 15.8 + backNormal.z * 4.5,
-      };
-
-      const pTop = projectPoint(topPt);
-      const pL = projectPoint(leftFlank);
-      const pR = projectPoint(rightFlank);
-
-      // Skip dorsal stripe if the head/skull passes cleanly in front of this spine band
-      const headOcc = scene.sampleDepthAt(pTop.x, pTop.y, PART_TORSO | PART_TAIL);
-      if (headOcc > pTop.depth + 5.0) continue;
-
-      ctx.globalAlpha = 0.74;
-      ctx.lineWidth = i === 1 || i === 2 ? 3.5 : 2.9;
-      ctx.beginPath();
-      ctx.moveTo(pL.x, pL.y);
-      ctx.quadraticCurveTo(
-        pTop.x + backDir2D.x * 1.8,
-        pTop.y + backDir2D.y * 1.8,
-        pR.x,
-        pR.y
-      );
-      ctx.stroke();
-    }
-
-    // Subtle chest highlight
-    const chestFront: Vec3 = {
-      x: skeleton.chest.x + bodyFwd.x * 10.5 - backNormal.x * 2,
-      y: skeleton.chest.y + bodyFwd.y * 10.5 - backNormal.y * 2,
-      z: skeleton.chest.z + bodyFwd.z * 10.5 - backNormal.z * 2,
-    };
-    drawProjected3DPatch(
-      ctx,
-      chestFront,
-      bodyFwd,
-      8.8,
-      7.8,
-      0,
-      coat.id === 'greyTabby'
-        ? 'rgba(232, 236, 242, 0.36)'
-        : 'rgba(255, 224, 178, 0.35)',
-      0.08,
-      true,
-      scene,
-      PART_TORSO
-    );
-
-    // Forehead tabby "M" stripes on skull (depth-culled against paws/tail)
-    const forehead = computeSkullDecalFrame(skeleton, 0, 0.72);
-    const fhAlpha = smoothstep(0.08, 0.38, forehead.facing);
-    if (fhAlpha > 0.01) {
-      const occ = scene.sampleDepthAt(forehead.px, forehead.py, PART_HEAD | PART_EAR);
-      if (occ <= forehead.depth + 2.8) {
+      // Subtle central peach-heart cleft line when viewing corgi butt from behind
+      const buttAlpha = smoothstep(0.18, 0.55, rumpFacing);
+      if (buttAlpha > 0.02) {
+        const cleftTop = projectPoint({
+          x: skeleton.pelvis.x - bodyFwd.x * 16.5 + bodyUp.x * 5.2,
+          y: skeleton.pelvis.y - bodyFwd.y * 16.5 + bodyUp.y * 5.2,
+          z: skeleton.pelvis.z - bodyFwd.z * 16.5 + bodyUp.z * 5.2,
+        });
+        const cleftBot = projectPoint({
+          x: skeleton.pelvis.x - bodyFwd.x * 16.2 - bodyUp.x * 4.0,
+          y: skeleton.pelvis.y - bodyFwd.y * 16.2 - bodyUp.y * 4.0,
+          z: skeleton.pelvis.z - bodyFwd.z * 16.2 - bodyUp.z * 4.0,
+        });
         ctx.save();
-        ctx.globalAlpha = 0.85 * fhAlpha;
+        ctx.globalAlpha *= 0.36 * buttAlpha;
+        ctx.strokeStyle = coat.rim;
+        ctx.lineWidth = 2.0;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(cleftTop.x, cleftTop.y);
+        ctx.lineTo(cleftBot.x, cleftBot.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Continuous white corgi chest ruff & softly tucked side ruff flares
+      const collarCenter: Vec3 = {
+        x: skeleton.chest.x + bodyFwd.x * 10.2 - backNormal.x * 2.8,
+        y: skeleton.chest.y + bodyFwd.y * 10.2 - backNormal.y * 2.8,
+        z: skeleton.chest.z + bodyFwd.z * 10.2 - backNormal.z * 2.8,
+      };
+      drawProjected3DPatch(ctx, collarCenter, bodyFwd, 15.8, 13.2, 0, white, -0.08, false);
+
+      for (const side of [-1, 1] as const) {
+        const ruffSide: Vec3 = {
+          x: skeleton.chest.x + bodyRight.x * (side * 12.2) + bodyFwd.x * 8.2 - bodyUp.x * 1.5,
+          y: skeleton.chest.y + bodyRight.y * (side * 12.2) + bodyFwd.y * 8.2 - bodyUp.y * 1.5,
+          z: skeleton.chest.z + bodyRight.z * (side * 12.2) + bodyFwd.z * 8.2 - bodyUp.z * 1.5,
+        };
+        drawProjected3DPatch(
+          ctx,
+          ruffSide,
+          norm3({
+            x: bodyRight.x * (side * 0.85) + bodyFwd.x * 0.52,
+            y: bodyRight.y * (side * 0.85) + bodyFwd.y * 0.52,
+            z: bodyRight.z * (side * 0.85) + bodyFwd.z * 0.52,
+          }),
+          9.4,
+          10.2,
+          side * -0.2,
+          white,
+          0.04,
+          true
+        );
+      }
+
+      const bellyPt = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.48);
+      const bellyCenter: Vec3 = {
+        x: bellyPt.x - backNormal.x * 10.8,
+        y: bellyPt.y - backNormal.y * 10.8,
+        z: bellyPt.z - backNormal.z * 10.8,
+      };
+      drawProjected3DPatch(
+        ctx,
+        bellyCenter,
+        { x: -backNormal.x, y: -backNormal.y, z: -backNormal.z },
+        13.6,
+        7.8,
+        0,
+        white,
+        -0.08,
+        false
+      );
+      return;
+    }
+
+    if (coat.pattern === 'panda') {
+      const black = coat.patchColor ?? '#1A1A1E';
+      // One continuous smooth curved dorsal shoulder saddle arch (7 sampled points over upper back u = 0.80)
+      const upperBackBase = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.8);
+      const archPts: Vec2[] = [];
+      for (let k = 0; k < 7; k++) {
+        const theta = (k / 6 - 0.5) * Math.PI;
+        const sideOff = Math.sin(theta) * 14.0;
+        const backOff = 5.0 + Math.cos(theta) * 10.0;
+        const p = projectPoint({
+          x: upperBackBase.x + bodyRight.x * sideOff + backNormal.x * backOff,
+          y: upperBackBase.y + bodyRight.y * sideOff + backNormal.y * backOff,
+          z: upperBackBase.z + bodyRight.z * sideOff + backNormal.z * backOff,
+        });
+        archPts.push({ x: p.x, y: p.y });
+      }
+
+      ctx.save();
+      ctx.strokeStyle = black;
+      ctx.lineWidth = 19.5;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(archPts[0].x, archPts[0].y);
+      for (let k = 1; k < archPts.length - 1; k++) {
+        const mx = (archPts[k].x + archPts[k + 1].x) * 0.5;
+        const my = (archPts[k].y + archPts[k + 1].y) * 0.5;
+        ctx.quadraticCurveTo(archPts[k].x, archPts[k].y, mx, my);
+      }
+      ctx.lineTo(archPts[archPts.length - 1].x, archPts[archPts.length - 1].y);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    if (coat.pattern === 'redPanda') {
+      const dark = coat.pointColor ?? '#3A1E15';
+      const bellyPt = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.48);
+      const bellyCenter: Vec3 = {
+        x: bellyPt.x - backNormal.x * 11.0,
+        y: bellyPt.y - backNormal.y * 11.0,
+        z: bellyPt.z - backNormal.z * 11.0,
+      };
+      drawProjected3DPatch(
+        ctx,
+        bellyCenter,
+        { x: -backNormal.x, y: -backNormal.y, z: -backNormal.z },
+        13.2,
+        8.8,
+        0,
+        dark,
+        -0.08,
+        false
+      );
+    }
+  };
+
+  const drawSingleEar = (entry: EarBucketEntry): void => {
+    const { side, ear, ellipsoids: list } = entry;
+
+    const fillEarChain = (color: string, inflate: number, startIdx = 0): void => {
+      for (let k = startIdx; k < list.length; k++) {
+        drawProjectedEllipsoidFill(ctx, list[k], color, inflate);
+        if (k + 1 < list.length) {
+          drawEllipsoidBridge(ctx, list[k], list[k + 1], color, inflate);
+        }
+      }
+    };
+
+    if (coat.pattern === 'redPanda') {
+      // View-invariant silhouette-inset white ear rim crescent rendered inside this ear's own depth slot
+      const white = coat.bibColor ?? '#FAF2E4';
+      fillEarChain(white, 1.05);
+
+      const rawAxis = sub3(ear.tip, ear.base);
+      const scaledTip: Vec3 = {
+        x: ear.base.x + rawAxis.x * rig.earLenScale + hx.x * (side * rig.earOutwardShift * hs),
+        y: ear.base.y + rawAxis.y * rig.earLenScale + hx.y * (side * rig.earOutwardShift * hs),
+        z: ear.base.z + rawAxis.z * rig.earLenScale + hx.z * (side * rig.earOutwardShift * hs),
+      };
+      const pBase = projectPoint(ear.base);
+      const pTip = projectPoint(scaledTip);
+      const dx = pTip.x - pBase.x;
+      const dy = pTip.y - pBase.y;
+      const dl = Math.hypot(dx, dy);
+      const shiftX = dl > 0.1 ? (-dx / dl) * (2.4 * hs) : 0;
+      const shiftY = dl > 0.1 ? (-dy / dl) * (2.4 * hs) : 0;
+
+      ctx.save();
+      ctx.translate(shiftX, shiftY);
+      fillEarChain(coat.fur, 0.72);
+      ctx.restore();
+      return;
+    }
+
+    if (coat.pattern === 'panda') {
+      fillEarChain(coat.patchColor ?? '#1A1A1E', 1.06);
+      return;
+    }
+
+    if (coat.pattern === 'capybara') {
+      fillEarChain(coat.pointColor ?? '#4B3524', 1.06);
+      return;
+    }
+
+    if (coat.pattern === 'calico' && coat.patchColor && coat.secondaryPatchColor) {
+      fillEarChain(side < 0 ? coat.secondaryPatchColor : coat.patchColor, 1.05);
+      return;
+    }
+
+    if (coat.pattern === 'siamese' && coat.pointColor) {
+      fillEarChain(coat.fur, 1.02);
+      const n = list.length;
+      for (let k = 1; k < n; k++) {
+        const alpha = smoothstep(0.12, 0.65, k / Math.max(1, n - 1));
+        ctx.save();
+        ctx.globalAlpha *= alpha;
+        drawProjectedEllipsoidFill(ctx, list[k], coat.pointColor, 1.04);
+        if (k + 1 < n) {
+          drawEllipsoidBridge(ctx, list[k], list[k + 1], coat.pointColor, 1.04);
+        }
+        ctx.restore();
+      }
+      return;
+    }
+
+    // Default fur ear fill
+    fillEarChain(coat.fur, 1.02);
+
+    if (coat.id === 'white' && coat.innerEarColor) {
+      drawSingleInnerEarTriangle(ctx, ear, side, skeleton, coat.innerEarColor, 0.78);
+    } else if (coat.pattern === 'corgi') {
+      drawSingleInnerEarTriangle(
+        ctx,
+        ear,
+        side,
+        skeleton,
+        '#F8C6AA',
+        0.75,
+        rig.earLenScale,
+        rig.earOutwardShift
+      );
+    } else if (coat.pattern === 'bunny') {
+      const pink = coat.innerEarColor ?? '#F7B4C4';
+      const headFacing = dot3(hz, VIEW_DIR);
+      const earAlpha = smoothstep(-0.04, 0.34, headFacing);
+      if (earAlpha > 0.01) {
+        const spine = getBunnyEarSpine(ear, side, skeleton);
+        const pStart = projectPoint(spine[1]);
+        const pEnd = projectPoint(spine[4]);
+        const cx = (pStart.x + pEnd.x) * 0.5;
+        const cy = (pStart.y + pEnd.y) * 0.5;
+        const ang = Math.atan2(pEnd.y - pStart.y, pEnd.x - pStart.x);
+        const len = Math.max(8, Math.hypot(pEnd.x - pStart.x, pEnd.y - pStart.y) * 0.62);
+        ctx.save();
+        ctx.fillStyle = pink;
+        ctx.globalAlpha *= 0.88 * earAlpha;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, len, 4.0, ang, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  };
+
+  const drawBeak = (): void => {
+    if (beakEllipsoids.length === 0) return;
+    const orange = coat.beakColor ?? '#F59B23';
+    for (let i = 0; i < beakEllipsoids.length; i++) {
+      drawProjectedEllipsoidFill(ctx, beakEllipsoids[i], orange, 1.08);
+    }
+  };
+
+  const drawHeadSurfaceMarkings = (): void => {
+    if (coat.id === 'british') {
+      const plush = 'rgba(154, 168, 184, 0.36)';
+      for (const side of [-1, 1] as const) {
+        const cheekPos = headPoint(side * 16.5, -6.4, 6.2);
+        const cheekNorm = norm3({
+          x: hx.x * (side * 0.65) + hz.x * 0.75,
+          y: hx.y * (side * 0.65) + hz.y * 0.75,
+          z: hx.z * (side * 0.65) + hz.z * 0.75,
+        });
+        drawProjected3DPatch(ctx, cheekPos, cheekNorm, 10.2, 7.8, side * 0.1, plush, 0.08, true);
+      }
+      return;
+    }
+
+    if (coat.pattern === 'tabby' && coat.stripeColor) {
+      const stripe = coat.stripeColor;
+      const forehead = computeSkullDecalFrame(skeleton, 0, 0.72);
+      const fhAlpha = smoothstep(0.08, 0.38, forehead.facing);
+      if (fhAlpha > 0.01) {
+        ctx.save();
+        ctx.globalAlpha *= 0.85 * fhAlpha;
         ctx.transform(
           forehead.ux,
           forehead.uy,
@@ -476,6 +1416,7 @@ function drawCoatPatterns(
         );
         ctx.strokeStyle = stripe;
         ctx.lineWidth = 2.0;
+        ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(0, -4.5);
         ctx.lineTo(0, 3.8);
@@ -486,127 +1427,35 @@ function drawCoatPatterns(
         ctx.stroke();
         ctx.restore();
       }
-    }
 
-    // Cheek tabby dashes
-    for (const side of [-1, 1] as const) {
-      const cheek = computeSkullDecalFrame(skeleton, side * 0.96, -0.14);
-      const cAlpha = smoothstep(0.06, 0.35, cheek.facing);
-      if (cAlpha <= 0.01) continue;
-      const occ = scene.sampleDepthAt(cheek.px, cheek.py, PART_HEAD | PART_EAR);
-      if (occ > cheek.depth + 2.8) continue;
-      ctx.save();
-      ctx.globalAlpha = 0.72 * cAlpha;
-      ctx.transform(cheek.ux, cheek.uy, cheek.vx, cheek.vy, cheek.px, cheek.py);
-      ctx.strokeStyle = stripe;
-      ctx.lineWidth = 1.7;
-      ctx.beginPath();
-      ctx.moveTo(-3.2, -1.5);
-      ctx.lineTo(3.2, -0.8);
-      ctx.moveTo(-2.8, 1.4);
-      ctx.lineTo(2.8, 2.0);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Depth-culled tail tabby rings (NEVER paint on top of forehead!)
-    const tail = skeleton.tail;
-    ctx.strokeStyle = stripe;
-    ctx.globalAlpha = 0.82;
-    for (let i = 2; i < tail.length - 1; i += 2) {
-      const pPrev = projectPoint(tail[i - 1]);
-      const pCur = projectPoint(tail[i]);
-      const pNext = projectPoint(tail[i + 1]);
-      const occ = scene.sampleDepthAt(pCur.x, pCur.y, PART_TAIL);
-      if (occ > pCur.depth + 2.5) continue;
-
-      const tx = pNext.x - pPrev.x;
-      const ty = pNext.y - pPrev.y;
-      const tl = Math.hypot(tx, ty);
-      if (tl < 0.5) continue;
-      const nx = -ty / tl;
-      const ny = tx / tl;
-      const r = tailRadius(i) * 0.96;
-      ctx.lineWidth = Math.max(1.8, r * 0.62);
-      ctx.beginPath();
-      ctx.moveTo(pCur.x - nx * r, pCur.y - ny * r);
-      ctx.lineTo(pCur.x + nx * r, pCur.y + ny * r);
-      ctx.stroke();
-    }
-
-    ctx.restore();
-    return;
-  }
-
-  if (coat.pattern === 'tuxedo' && coat.bibColor) {
-    const bib = coat.bibColor;
-    ctx.save();
-
-    // Painter's-order depth-sorted white paws/socks (far-side paws occluded cleanly by torso!)
-    paintDepthSortedEllipsoids(ctx, scene, (e, legOrd) => {
-      if (legOrd >= 4 && legOrd <= 6) {
-        return { color: bib, inflate: 1.08 };
-      }
-      if (e.partMask & (PART_TORSO | PART_HEAD)) {
-        return { color: coat.fur, inflate: 1.02 };
-      }
-      return null;
-    });
-
-    // White chest bib / shirt-front
-    const bibCenter: Vec3 = {
-      x: skeleton.chest.x + bodyFwd.x * 10.2 - backNormal.x * 3.8,
-      y: skeleton.chest.y + bodyFwd.y * 10.2 - backNormal.y * 3.8,
-      z: skeleton.chest.z + bodyFwd.z * 10.2 - backNormal.z * 3.8,
-    };
-    const bibNormal = norm3({
-      x: bodyFwd.x * 0.85 - backNormal.x * 0.52,
-      y: bodyFwd.y * 0.85 - backNormal.y * 0.52,
-      z: bodyFwd.z * 0.85 - backNormal.z * 0.52,
-    });
-    drawProjected3DPatch(
-      ctx,
-      bibCenter,
-      bibNormal,
-      9.4,
-      10.8,
-      0,
-      bib,
-      0.04,
-      false,
-      scene,
-      PART_TORSO
-    );
-
-    // Lower belly strip
-    const bellyPt = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.55);
-    const bellyCenter: Vec3 = {
-      x: bellyPt.x - backNormal.x * 10.2,
-      y: bellyPt.y - backNormal.y * 10.2,
-      z: bellyPt.z - backNormal.z * 10.2,
-    };
-    drawProjected3DPatch(
-      ctx,
-      bellyCenter,
-      { x: -backNormal.x, y: -backNormal.y, z: -backNormal.z },
-      7.4,
-      5.6,
-      0,
-      bib,
-      -0.02,
-      false,
-      scene,
-      PART_TORSO
-    );
-
-    // White muzzle / chin blaze
-    const muzzle = computeSkullDecalFrame(skeleton, 0, -0.34);
-    const mAlpha = smoothstep(0.08, 0.34, muzzle.facing);
-    if (mAlpha > 0.01) {
-      const occ = scene.sampleDepthAt(muzzle.px, muzzle.py, PART_HEAD | PART_EAR);
-      if (occ <= muzzle.depth + 2.8) {
+      for (const side of [-1, 1] as const) {
+        const cheek = computeSkullDecalFrame(skeleton, side * 0.96, -0.14);
+        const cAlpha = smoothstep(0.06, 0.35, cheek.facing);
+        if (cAlpha <= 0.01) continue;
         ctx.save();
-        ctx.globalAlpha = mAlpha;
+        ctx.globalAlpha *= 0.72 * cAlpha;
+        ctx.transform(cheek.ux, cheek.uy, cheek.vx, cheek.vy, cheek.px, cheek.py);
+        ctx.strokeStyle = stripe;
+        ctx.lineWidth = 1.7;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-3.2, -1.5);
+        ctx.lineTo(3.2, -0.8);
+        ctx.moveTo(-2.8, 1.4);
+        ctx.lineTo(2.8, 2.0);
+        ctx.stroke();
+        ctx.restore();
+      }
+      return;
+    }
+
+    if (coat.pattern === 'tuxedo' && coat.bibColor) {
+      const bib = coat.bibColor;
+      const muzzle = computeSkullDecalFrame(skeleton, 0, -0.34);
+      const mAlpha = smoothstep(0.08, 0.34, muzzle.facing);
+      if (mAlpha > 0.01) {
+        ctx.save();
+        ctx.globalAlpha *= mAlpha;
         ctx.transform(muzzle.ux, muzzle.uy, muzzle.vx, muzzle.vy, muzzle.px, muzzle.py);
         ctx.fillStyle = bib;
         ctx.beginPath();
@@ -620,222 +1469,43 @@ function drawCoatPatterns(
         ctx.fill();
         ctx.restore();
       }
+      return;
     }
 
-    ctx.restore();
-    return;
-  }
-
-  if (coat.pattern === 'calico' && coat.patchColor && coat.secondaryPatchColor) {
-    const orange = coat.patchColor;
-    const dark = coat.secondaryPatchColor;
-    ctx.save();
-
-    // Enlarged & lifted dorsal saddle patches wrapping organically across top spine + balanced both side profiles
-    const midBackPt = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.56);
-    const orangeSaddle: Vec3 = {
-      x: midBackPt.x - bodyRight.x * 7.8 + backNormal.x * 13.5,
-      y: midBackPt.y - bodyRight.y * 7.8 + backNormal.y * 13.5,
-      z: midBackPt.z - bodyRight.z * 7.8 + backNormal.z * 13.5,
-    };
-    const orangeNormal = norm3({
-      x: -bodyRight.x * 0.55 + backNormal.x * 0.84,
-      y: -bodyRight.y * 0.55 + backNormal.y * 0.84,
-      z: -bodyRight.z * 0.55 + backNormal.z * 0.84,
-    });
-    drawProjected3DPatch(
-      ctx,
-      orangeSaddle,
-      orangeNormal,
-      16.8,
-      13.4,
-      -0.22,
-      orange,
-      -0.22,
-      false,
-      scene,
-      PART_TORSO,
-      4.5
-    );
-
-    // Balanced warm orange shoulder saddle visible on right side profile
-    const shoulderPt = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.78);
-    const orangeRight: Vec3 = {
-      x: shoulderPt.x + bodyRight.x * 8.6 + backNormal.x * 10.5,
-      y: shoulderPt.y + bodyRight.y * 8.6 + backNormal.y * 10.5,
-      z: shoulderPt.z + bodyRight.z * 8.6 + backNormal.z * 10.5,
-    };
-    const orangeRightNorm = norm3({
-      x: bodyRight.x * 0.72 + backNormal.x * 0.68,
-      y: bodyRight.y * 0.72 + backNormal.y * 0.68,
-      z: bodyRight.z * 0.72 + backNormal.z * 0.68,
-    });
-    drawProjected3DPatch(
-      ctx,
-      orangeRight,
-      orangeRightNorm,
-      13.6,
-      11.0,
-      0.18,
-      orange,
-      -0.18,
-      false,
-      scene,
-      PART_TORSO,
-      4.5
-    );
-
-    // Large dark espresso dorsal rump/haunch saddle wrapping over top rump
-    const rumpPt = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.16);
-    const darkSaddle: Vec3 = {
-      x: rumpPt.x + bodyRight.x * 7.2 + backNormal.x * 13.0,
-      y: rumpPt.y + bodyRight.y * 7.2 + backNormal.y * 13.0,
-      z: rumpPt.z + bodyRight.z * 7.2 + backNormal.z * 13.0,
-    };
-    const darkNormal = norm3({
-      x: bodyRight.x * 0.58 + backNormal.x * 0.81,
-      y: bodyRight.y * 0.58 + backNormal.y * 0.81,
-      z: bodyRight.z * 0.58 + backNormal.z * 0.81,
-    });
-    drawProjected3DPatch(
-      ctx,
-      darkSaddle,
-      darkNormal,
-      16.2,
-      13.2,
-      0.26,
-      dark,
-      -0.22,
-      false,
-      scene,
-      PART_TORSO,
-      4.5
-    );
-
-    // Balanced smaller dark hip accent on left flank
-    const darkLeft: Vec3 = {
-      x: rumpPt.x - bodyRight.x * 9.5 + backNormal.x * 7.2,
-      y: rumpPt.y - bodyRight.y * 9.5 + backNormal.y * 7.2,
-      z: rumpPt.z - bodyRight.z * 9.5 + backNormal.z * 7.2,
-    };
-    drawProjected3DPatch(
-      ctx,
-      darkLeft,
-      norm3({
-        x: -bodyRight.x * 0.78 + backNormal.x * 0.62,
-        y: -bodyRight.y * 0.78 + backNormal.y * 0.62,
-        z: -bodyRight.z * 0.78 + backNormal.z * 0.62,
-      }),
-      12.4,
-      10.0,
-      -0.2,
-      dark,
-      -0.12,
-      false,
-      scene,
-      PART_TORSO,
-      4.5
-    );
-
-    // Head crown asymmetric calico patches (espresso left ear/temple, orange right ear/temple)
-    for (const [ear, side, col] of [
-      [skeleton.earL, -1, dark] as const,
-      [skeleton.earR, 1, orange] as const,
-    ]) {
-      const mid = lerp3(ear.base, ear.tip, 0.45);
-      const pMid = projectPoint(mid);
-      const occ = scene.sampleDepthAt(pMid.x, pMid.y, PART_EAR | PART_HEAD);
-      if (occ <= pMid.depth + 3.5) {
-        const pBase = projectPoint(ear.base);
-        const pTip = projectPoint(ear.tip);
-        ctx.fillStyle = col;
-        ctx.beginPath();
-        ctx.ellipse(
-          lerp(pBase.x, pTip.x, 0.44),
-          lerp(pBase.y, pTip.y, 0.44),
-          10.8,
-          13.6,
-          Math.atan2(pTip.y - pBase.y, pTip.x - pBase.x) + Math.PI * 0.5,
-          0,
-          TAU
+    if (coat.pattern === 'calico' && coat.patchColor && coat.secondaryPatchColor) {
+      const orange = coat.patchColor;
+      const dark = coat.secondaryPatchColor;
+      for (const [side, col] of [
+        [-1, dark] as const,
+        [1, orange] as const,
+      ]) {
+        const temple = headPoint(side * 13, 12, 7);
+        drawProjected3DPatch(
+          ctx,
+          temple,
+          norm3({
+            x: hx.x * (side * 0.6) + hy.x * 0.6 + hz.x * 0.5,
+            y: hx.y * (side * 0.6) + hy.y * 0.6 + hz.y * 0.5,
+            z: hx.z * (side * 0.6) + hy.z * 0.6 + hz.z * 0.5,
+          }),
+          11.4,
+          9.4,
+          side * 0.28,
+          col,
+          -0.25,
+          false
         );
-        ctx.fill();
       }
-
-      const temple = headPoint(side * 13, 12, 7);
-      drawProjected3DPatch(
-        ctx,
-        temple,
-        norm3({
-          x:
-            skeleton.headAxes.x.x * (side * 0.6) +
-            skeleton.headAxes.y.x * 0.6 +
-            skeleton.headAxes.z.x * 0.5,
-          y:
-            skeleton.headAxes.x.y * (side * 0.6) +
-            skeleton.headAxes.y.y * 0.6 +
-            skeleton.headAxes.z.y * 0.5,
-          z:
-            skeleton.headAxes.x.z * (side * 0.6) +
-            skeleton.headAxes.y.z * 0.6 +
-            skeleton.headAxes.z.z * 0.5,
-        }),
-        11.4,
-        9.4,
-        side * 0.28,
-        col,
-        -0.25,
-        false,
-        scene,
-        PART_HEAD | PART_EAR
-      );
+      return;
     }
 
-    // Depth-culled tail bands (mid orange + espresso tip)
-    const tail = skeleton.tail;
-    ctx.lineCap = 'round';
-    if (tail.length >= 10) {
-      for (let i = 4; i < tail.length; i++) {
-        const p0 = projectPoint(tail[i - 1]);
-        const p1 = projectPoint(tail[i]);
-        const occ = scene.sampleDepthAt(p1.x, p1.y, PART_TAIL);
-        if (occ > p1.depth + 2.5) continue;
-        ctx.strokeStyle = i <= 7 ? orange : dark;
-        ctx.lineWidth = i <= 7 ? 8.8 : 7.4;
-        ctx.beginPath();
-        ctx.moveTo(p0.x, p0.y);
-        ctx.lineTo(p1.x, p1.y);
-        ctx.stroke();
-      }
-    }
-
-    ctx.restore();
-    return;
-  }
-
-  if (coat.pattern === 'siamese' && coat.pointColor) {
-    const point = coat.pointColor;
-    ctx.save();
-
-    // Painter's-order depth-sorted chocolate paws/lower legs (zero X-ray bleed!)
-    paintDepthSortedEllipsoids(ctx, scene, (e, legOrd) => {
-      if (legOrd >= 3 && legOrd <= 6) {
-        return { color: point, inflate: 1.08 };
-      }
-      if (e.partMask & (PART_TORSO | PART_HEAD)) {
-        return { color: coat.fur, inflate: 1.02 };
-      }
-      return null;
-    });
-
-    // Soft-feathered chocolate face mask centered on nose/muzzle (depth-tested)
-    const faceMask = computeSkullDecalFrame(skeleton, 0, -0.06);
-    const fAlpha = smoothstep(0.05, 0.36, faceMask.facing);
-    if (fAlpha > 0.01) {
-      const occ = scene.sampleDepthAt(faceMask.px, faceMask.py, PART_HEAD | PART_EAR);
-      if (occ <= faceMask.depth + 3.0) {
+    if (coat.pattern === 'siamese' && coat.pointColor) {
+      const point = coat.pointColor;
+      const faceMask = computeSkullDecalFrame(skeleton, 0, -0.06);
+      const fAlpha = smoothstep(0.05, 0.36, faceMask.facing);
+      if (fAlpha > 0.01) {
         ctx.save();
-        ctx.globalAlpha = 0.94 * fAlpha;
+        ctx.globalAlpha *= 0.94 * fAlpha;
         ctx.transform(
           faceMask.ux,
           faceMask.uy,
@@ -854,228 +1524,23 @@ function drawCoatPatterns(
         ctx.fill();
         ctx.restore();
       }
+      return;
     }
 
-    // Refined chocolate ears starting cleanly above the base so cream crown bridge stays clean!
-    for (const ear of [skeleton.earL, skeleton.earR]) {
-      const mid3 = lerp3(ear.base, ear.tip, 0.62);
-      const pMid = projectPoint(mid3);
-      const occ = scene.sampleDepthAt(pMid.x, pMid.y, PART_EAR);
-      if (occ > pMid.depth + 3.5) continue;
-
-      const pBase = projectPoint(lerp3(ear.base, ear.tip, 0.28));
-      const pTip = projectPoint(ear.tip);
-      const midX = lerp(pBase.x, pTip.x, 0.52);
-      const midY = lerp(pBase.y, pTip.y, 0.52);
-      const ang = Math.atan2(pTip.y - pBase.y, pTip.x - pBase.x);
-      const len = Math.hypot(pTip.x - pBase.x, pTip.y - pBase.y);
-
-      ctx.save();
-      ctx.translate(midX, midY);
-      ctx.rotate(ang);
-      const grad = ctx.createLinearGradient(-len * 0.52, 0, len * 0.56, 0);
-      grad.addColorStop(0, 'rgba(68, 50, 38, 0)');
-      grad.addColorStop(0.42, point);
-      grad.addColorStop(1, point);
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, Math.max(7, len * 0.64), 8.8, 0, 0, TAU);
-      ctx.fill();
-      ctx.restore();
+    if (coat.pattern === 'capybara') {
+      const dark = coat.pointColor ?? '#4B3524';
+      const snoutTip = headPoint(0, -1.8, 29.5);
+      drawProjected3DPatch(ctx, snoutTip, hz, 12.6, 10.2, 0, dark, -0.25, true);
+      return;
     }
 
-    // Depth-culled gradient chocolate tail
-    const tail = skeleton.tail;
-    ctx.lineCap = 'round';
-    for (let i = 3; i < tail.length; i++) {
-      const p0 = projectPoint(tail[i - 1]);
-      const p1 = projectPoint(tail[i]);
-      const occ = scene.sampleDepthAt(p1.x, p1.y, PART_TAIL);
-      if (occ > p1.depth + 2.5) continue;
-      const t = smoothstep(3, tail.length - 2, i);
-      ctx.globalAlpha = t * 0.96;
-      ctx.strokeStyle = point;
-      ctx.lineWidth = tailRadius(i) * 2.25;
-      ctx.beginPath();
-      ctx.moveTo(p0.x, p0.y);
-      ctx.lineTo(p1.x, p1.y);
-      ctx.stroke();
-    }
-
-    ctx.restore();
-    return;
-  }
-
-  if (coat.pattern === 'ghost') {
-    // Vertical spectral gradient: milky white head -> translucent misty ice-blue scalloped hem!
-    ctx.save();
-    const { minY, maxY } = scene.bounds;
-    const grad = ctx.createLinearGradient(0, minY, 0, maxY);
-    grad.addColorStop(0, 'rgba(248, 251, 255, 0.95)');
-    grad.addColorStop(0.52, 'rgba(235, 244, 255, 0.82)');
-    grad.addColorStop(0.82, 'rgba(184, 214, 246, 0.78)');
-    grad.addColorStop(1, 'rgba(154, 196, 242, 0.62)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(
-      scene.bounds.minX - 10,
-      minY - 10,
-      scene.bounds.maxX - scene.bounds.minX + 20,
-      maxY - minY + 20
-    );
-
-    // Subtle scalloped hem highlight rim
-    const pBelly = projectPoint(quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.45));
-    const glow = ctx.createRadialGradient(pBelly.x, pBelly.y + 18, 4, pBelly.x, pBelly.y + 14, 44);
-    glow.addColorStop(0, 'rgba(162, 206, 248, 0.36)');
-    glow.addColorStop(1, 'rgba(162, 206, 248, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(pBelly.x, pBelly.y + 14, 44, 0, TAU);
-    ctx.fill();
-    ctx.restore();
-    return;
-  }
-
-  if (coat.pattern === 'capybara') {
-    const dark = coat.pointColor ?? '#4B3524';
-    ctx.save();
-
-    // Painter's-order depth-sorted dark tiny side ears & smooth dark lower-foot socks (ZERO X-ray bleed, ZERO floating paw jellybeans!)
-    paintDepthSortedEllipsoids(ctx, scene, (e, legOrd) => {
-      if (e.partMask === PART_EAR) {
-        return { color: dark, inflate: 1.08 };
-      }
-      if (legOrd >= 5 && legOrd <= 6) {
-        return { color: dark, inflate: 1.08 };
-      }
-      if (e.partMask & (PART_TORSO | PART_HEAD)) {
-        return { color: coat.fur, inflate: 1.02 };
-      }
-      if (legOrd >= 0 && legOrd <= 4) {
-        return { color: coat.fur, inflate: 1.02 };
-      }
-      return null;
-    });
-
-    // Warm dark-brown snout shading confined cleanly to the blunt rectangular muzzle tip
-    // (keeps the half-closed deadpan zen eyes crisp and high-contrast!)
-    const snoutTip = headPoint(0, -1.8, 29.5);
-    drawProjected3DPatch(
-      ctx,
-      snoutTip,
-      skeleton.headAxes.z,
-      12.6,
-      10.2,
-      0,
-      dark,
-      -0.25,
-      true,
-      scene,
-      PART_HEAD
-    );
-
-    ctx.restore();
-    return;
-  }
-
-  if (coat.pattern === 'shiba') {
-    const cream = coat.bibColor ?? '#FAF1DE';
-    ctx.save();
-
-    // Painter's-order depth-sorted cream socks on all 4 paws (ZERO white dots on orange back!)
-    paintDepthSortedEllipsoids(ctx, scene, (e, legOrd) => {
-      if (legOrd >= 4 && legOrd <= 6) {
-        return { color: cream, inflate: 1.08 };
-      }
-      if (e.partMask & (PART_TORSO | PART_HEAD)) {
-        return { color: coat.fur, inflate: 1.02 };
-      }
-      return null;
-    });
-
-    // Cream chest bib & lower belly
-    const bibCenter: Vec3 = {
-      x: skeleton.chest.x + bodyFwd.x * 10.0 - backNormal.x * 4.0,
-      y: skeleton.chest.y + bodyFwd.y * 10.0 - backNormal.y * 4.0,
-      z: skeleton.chest.z + bodyFwd.z * 10.0 - backNormal.z * 4.0,
-    };
-    const bibNormal = norm3({
-      x: bodyFwd.x * 0.85 - backNormal.x * 0.52,
-      y: bodyFwd.y * 0.85 - backNormal.y * 0.52,
-      z: bodyFwd.z * 0.85 - backNormal.z * 0.52,
-    });
-    drawProjected3DPatch(
-      ctx,
-      bibCenter,
-      bibNormal,
-      11.8,
-      12.2,
-      0,
-      cream,
-      0.04,
-      false,
-      scene,
-      PART_TORSO
-    );
-
-    const bellyPt = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.48);
-    const bellyCenter: Vec3 = {
-      x: bellyPt.x - backNormal.x * 11.4,
-      y: bellyPt.y - backNormal.y * 11.4,
-      z: bellyPt.z - backNormal.z * 11.4,
-    };
-    drawProjected3DPatch(
-      ctx,
-      bellyCenter,
-      { x: -backNormal.x, y: -backNormal.y, z: -backNormal.z },
-      11.4,
-      7.8,
-      0,
-      cream,
-      -0.05,
-      false,
-      scene,
-      PART_TORSO
-    );
-
-    // Thick cream inner-coil shading on the big high curled cinnamon-roll tail (depth-tested!)
-    const shibaTail = getSpeciesTailChain(skeleton, rig, false);
-    if (shibaTail.points.length >= 4) {
-      ctx.strokeStyle = cream;
-      ctx.lineCap = 'round';
-      ctx.globalAlpha = 0.88;
-      ctx.lineWidth = 5.4;
-      let drawing = false;
-      for (let i = 2; i < shibaTail.points.length - 1; i++) {
-        const pt = projectPoint(shibaTail.points[i]);
-        const occ = scene.sampleDepthAt(pt.x, pt.y + 1.6, PART_TAIL);
-        if (occ > pt.depth + 2.5) {
-          if (drawing) {
-            ctx.stroke();
-            drawing = false;
-          }
-          continue;
-        }
-        if (!drawing) {
-          ctx.beginPath();
-          ctx.moveTo(pt.x, pt.y + 1.8);
-          drawing = true;
-        } else {
-          ctx.lineTo(pt.x, pt.y + 1.8);
-        }
-      }
-      if (drawing) ctx.stroke();
-      ctx.globalAlpha = 1;
-    }
-
-    // Cream urajiro muzzle & plush mochi cheeks (strict minFacing >= 0.08 + depth test: ZERO back-of-head bleed!)
-    const muzzle = computeSkullDecalFrame(skeleton, 0, -0.34);
-    const mAlpha = smoothstep(0.08, 0.34, muzzle.facing);
-    if (mAlpha > 0.01) {
-      const occ = scene.sampleDepthAt(muzzle.px, muzzle.py, PART_HEAD | PART_EAR);
-      if (occ <= muzzle.depth + 2.8) {
+    if (coat.pattern === 'shiba') {
+      const cream = coat.bibColor ?? '#FAF1DE';
+      const muzzle = computeSkullDecalFrame(skeleton, 0, -0.34);
+      const mAlpha = smoothstep(0.08, 0.34, muzzle.facing);
+      if (mAlpha > 0.01) {
         ctx.save();
-        ctx.globalAlpha = mAlpha;
+        ctx.globalAlpha *= mAlpha;
         ctx.transform(muzzle.ux, muzzle.uy, muzzle.vx, muzzle.vy, muzzle.px, muzzle.py);
         ctx.fillStyle = cream;
         ctx.beginPath();
@@ -1083,217 +1548,49 @@ function drawCoatPatterns(
         ctx.fill();
         ctx.restore();
       }
-    }
 
-    for (const side of [-1, 1] as const) {
-      const cheekPos = headPoint(side * 16.0, -7.2, 6.6);
-      const cheekNormal = norm3({
-        x: skeleton.headAxes.x.x * (side * 0.65) + skeleton.headAxes.z.x * 0.76,
-        y: skeleton.headAxes.x.y * (side * 0.65) + skeleton.headAxes.z.y * 0.76,
-        z: skeleton.headAxes.x.z * (side * 0.65) + skeleton.headAxes.z.z * 0.76,
-      });
-      drawProjected3DPatch(
-        ctx,
-        cheekPos,
-        cheekNormal,
-        12.2,
-        8.6,
-        side * 0.14,
-        cream,
-        0.08,
-        false,
-        scene,
-        PART_HEAD | PART_EAR
-      );
-    }
+      for (const side of [-1, 1] as const) {
+        const cheekPos = headPoint(side * 16.0, -7.2, 6.6);
+        const cheekNormal = norm3({
+          x: hx.x * (side * 0.65) + hz.x * 0.76,
+          y: hx.y * (side * 0.65) + hz.y * 0.76,
+          z: hx.z * (side * 0.65) + hz.z * 0.76,
+        });
+        drawProjected3DPatch(
+          ctx,
+          cheekPos,
+          cheekNormal,
+          12.2,
+          8.6,
+          side * 0.14,
+          cream,
+          0.08,
+          false
+        );
 
-    // Larger crisp cream maro eyebrows above the eyes
-    for (const side of [-1, 1] as const) {
-      const brow = computeSkullDecalFrame(skeleton, side * 0.43, 0.45);
-      const bAlpha = smoothstep(0.08, 0.36, brow.facing);
-      if (bAlpha <= 0.01) continue;
-      const occ = scene.sampleDepthAt(brow.px, brow.py, PART_HEAD | PART_EAR);
-      if (occ > brow.depth + 2.8) continue;
-      ctx.save();
-      ctx.globalAlpha = bAlpha;
-      ctx.transform(brow.ux, brow.uy, brow.vx, brow.vy, brow.px, brow.py);
-      ctx.fillStyle = cream;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 3.6, 2.4, side * -0.18, 0, TAU);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    ctx.restore();
-    return;
-  }
-
-  if (coat.pattern === 'corgi') {
-    const white = coat.bibColor ?? '#FFFDF8';
-    ctx.save();
-
-    // Painter's-order depth-sorted crisp white corgi socks on the 4 stubby legs (ZERO X-ray bleed!)
-    paintDepthSortedEllipsoids(ctx, scene, (e, legOrd) => {
-      if (legOrd >= 3 && legOrd <= 6) {
-        return { color: white, inflate: 1.08 };
+        const brow = computeSkullDecalFrame(skeleton, side * 0.43, 0.45);
+        const bAlpha = smoothstep(0.08, 0.36, brow.facing);
+        if (bAlpha > 0.01) {
+          ctx.save();
+          ctx.globalAlpha *= bAlpha;
+          ctx.transform(brow.ux, brow.uy, brow.vx, brow.vy, brow.px, brow.py);
+          ctx.fillStyle = cream;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 3.6, 2.4, side * -0.18, 0, TAU);
+          ctx.fill();
+          ctx.restore();
+        }
       }
-      if (e.partMask & (PART_TORSO | PART_HEAD)) {
-        return { color: coat.fur, inflate: 1.02 };
-      }
-      return null;
-    });
-
-    // Bilateral plump peach/heart rump breeching (cream/white fluffy breeching + cute peach heart sheen!)
-    const rumpDir: Vec3 = { x: -bodyFwd.x, y: -bodyFwd.y, z: -bodyFwd.z };
-    const rumpFacing = dot3(rumpDir, VIEW_DIR);
-    for (const side of [-1, 1] as const) {
-      const lobeBreech: Vec3 = {
-        x:
-          skeleton.pelvis.x +
-          bodyRight.x * (side * 6.4) -
-          bodyFwd.x * 14.5 -
-          bodyUp.x * 2.2,
-        y:
-          skeleton.pelvis.y +
-          bodyRight.y * (side * 6.4) -
-          bodyFwd.y * 14.5 -
-          bodyUp.y * 2.2,
-        z:
-          skeleton.pelvis.z +
-          bodyRight.z * (side * 6.4) -
-          bodyFwd.z * 14.5 -
-          bodyUp.z * 2.2,
-      };
-      const lobeNorm = norm3({
-        x: rumpDir.x * 0.8 + bodyRight.x * (side * 0.45) - bodyUp.x * 0.35,
-        y: rumpDir.y * 0.8 + bodyRight.y * (side * 0.45) - bodyUp.y * 0.35,
-        z: rumpDir.z * 0.8 + bodyRight.z * (side * 0.45) - bodyUp.z * 0.35,
-      });
-      drawProjected3DPatch(
-        ctx,
-        lobeBreech,
-        lobeNorm,
-        8.6,
-        9.4,
-        side * 0.12,
-        white,
-        -0.02,
-        true,
-        scene,
-        PART_TORSO
-      );
+      return;
     }
 
-    // Subtle central peach-heart cleft line when viewing corgi butt from behind
-    const buttAlpha = smoothstep(0.18, 0.55, rumpFacing);
-    if (buttAlpha > 0.02) {
-      const cleftTop = projectPoint({
-        x: skeleton.pelvis.x - bodyFwd.x * 16.5 + bodyUp.x * 5.2,
-        y: skeleton.pelvis.y - bodyFwd.y * 16.5 + bodyUp.y * 5.2,
-        z: skeleton.pelvis.z - bodyFwd.z * 16.5 + bodyUp.z * 5.2,
-      });
-      const cleftBot = projectPoint({
-        x: skeleton.pelvis.x - bodyFwd.x * 16.2 - bodyUp.x * 4.0,
-        y: skeleton.pelvis.y - bodyFwd.y * 16.2 - bodyUp.y * 4.0,
-        z: skeleton.pelvis.z - bodyFwd.z * 16.2 - bodyUp.z * 4.0,
-      });
-      ctx.save();
-      ctx.globalAlpha = 0.36 * buttAlpha;
-      ctx.strokeStyle = coat.rim;
-      ctx.lineWidth = 2.0;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(cleftTop.x, cleftTop.y);
-      ctx.lineTo(cleftBot.x, cleftBot.y);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Continuous white corgi chest ruff & belly strip (NO floating white back-of-neck egg!)
-    const collarCenter: Vec3 = {
-      x: skeleton.chest.x + bodyFwd.x * 10.2 - backNormal.x * 2.8,
-      y: skeleton.chest.y + bodyFwd.y * 10.2 - backNormal.y * 2.8,
-      z: skeleton.chest.z + bodyFwd.z * 10.2 - backNormal.z * 2.8,
-    };
-    drawProjected3DPatch(
-      ctx,
-      collarCenter,
-      bodyFwd,
-      15.8,
-      13.2,
-      0,
-      white,
-      -0.08,
-      false,
-      scene,
-      PART_TORSO
-    );
-
-    // Side ruff flares connecting chest ruff cleanly toward cheeks on side profiles
-    for (const side of [-1, 1] as const) {
-      const ruffSide: Vec3 = {
-        x: skeleton.chest.x + bodyRight.x * (side * 12.2) + bodyFwd.x * 4.5 - bodyUp.x * 1.5,
-        y: skeleton.chest.y + bodyRight.y * (side * 12.2) + bodyFwd.y * 4.5 - bodyUp.y * 1.5,
-        z: skeleton.chest.z + bodyRight.z * (side * 12.2) + bodyFwd.z * 4.5 - bodyUp.z * 1.5,
-      };
-      drawProjected3DPatch(
-        ctx,
-        ruffSide,
-        norm3({
-          x: bodyRight.x * (side * 0.85) + bodyFwd.x * 0.52,
-          y: bodyRight.y * (side * 0.85) + bodyFwd.y * 0.52,
-          z: bodyRight.z * (side * 0.85) + bodyFwd.z * 0.52,
-        }),
-        9.4,
-        10.2,
-        side * -0.2,
-        white,
-        0.04,
-        false,
-        scene,
-        PART_TORSO
-      );
-    }
-
-    const bellyPt = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.48);
-    const bellyCenter: Vec3 = {
-      x: bellyPt.x - backNormal.x * 10.8,
-      y: bellyPt.y - backNormal.y * 10.8,
-      z: bellyPt.z - backNormal.z * 10.8,
-    };
-    drawProjected3DPatch(
-      ctx,
-      bellyCenter,
-      { x: -backNormal.x, y: -backNormal.y, z: -backNormal.z },
-      13.6,
-      7.8,
-      0,
-      white,
-      -0.08,
-      false,
-      scene,
-      PART_TORSO
-    );
-
-    // Warm peach inner-ear triangles on huge rounded corgi fox ears
-    drawInnerEarTriangle(
-      ctx,
-      skeleton,
-      scene,
-      '#F8C6AA',
-      0.75,
-      rig.earLenScale,
-      rig.earOutwardShift
-    );
-
-    // White lower muzzle + vertical forehead blaze (strict minFacing + depth test)
-    const muzzle = computeSkullDecalFrame(skeleton, 0, -0.32);
-    const mAlpha = smoothstep(0.08, 0.34, muzzle.facing);
-    if (mAlpha > 0.01) {
-      const occ = scene.sampleDepthAt(muzzle.px, muzzle.py, PART_HEAD | PART_EAR);
-      if (occ <= muzzle.depth + 2.8) {
+    if (coat.pattern === 'corgi') {
+      const white = coat.bibColor ?? '#FFFDF8';
+      const muzzle = computeSkullDecalFrame(skeleton, 0, -0.32);
+      const mAlpha = smoothstep(0.08, 0.34, muzzle.facing);
+      if (mAlpha > 0.01) {
         ctx.save();
-        ctx.globalAlpha = mAlpha;
+        ctx.globalAlpha *= mAlpha;
         ctx.transform(muzzle.ux, muzzle.uy, muzzle.vx, muzzle.vy, muzzle.px, muzzle.py);
         ctx.fillStyle = white;
         ctx.beginPath();
@@ -1301,15 +1598,12 @@ function drawCoatPatterns(
         ctx.fill();
         ctx.restore();
       }
-    }
 
-    const blaze = computeSkullDecalFrame(skeleton, 0, 0.14);
-    const bAlpha = smoothstep(0.08, 0.36, blaze.facing);
-    if (bAlpha > 0.01) {
-      const occ = scene.sampleDepthAt(blaze.px, blaze.py, PART_HEAD | PART_EAR);
-      if (occ <= blaze.depth + 2.8) {
+      const blaze = computeSkullDecalFrame(skeleton, 0, 0.14);
+      const bAlpha = smoothstep(0.08, 0.36, blaze.facing);
+      if (bAlpha > 0.01) {
         ctx.save();
-        ctx.globalAlpha = bAlpha;
+        ctx.globalAlpha *= bAlpha;
         ctx.transform(blaze.ux, blaze.uy, blaze.vx, blaze.vy, blaze.px, blaze.py);
         ctx.fillStyle = white;
         ctx.beginPath();
@@ -1321,434 +1615,61 @@ function drawCoatPatterns(
         ctx.fill();
         ctx.restore();
       }
+      return;
     }
 
-    ctx.restore();
-    return;
-  }
-
-  if (coat.pattern === 'panda') {
-    const black = coat.patchColor ?? '#1A1A1E';
-    ctx.save();
-
-    // Build dorsal black shoulder saddle arch connecting legFL.hip -> upper back -> legFR.hip
-    // Inserted into the SAME painter's-order depth sort so the big round white belly & white chest stay CLEAN WHITE!
-    const saddleExtras: PainterEntry[] = [];
-    const upperBackBase = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.82);
-    const saddlePoints: Array<{ pt: Vec3; r: number }> = [
-      {
-        pt: {
-          x: upperBackBase.x - bodyRight.x * 13.5 + backNormal.x * 8.5,
-          y: upperBackBase.y - bodyRight.y * 13.5 + backNormal.y * 8.5,
-          z: upperBackBase.z - bodyRight.z * 13.5 + backNormal.z * 8.5,
-        },
-        r: 10.5,
-      },
-      {
-        pt: {
-          x: upperBackBase.x - bodyRight.x * 7.2 + backNormal.x * 13.2,
-          y: upperBackBase.y - bodyRight.y * 7.2 + backNormal.y * 13.2,
-          z: upperBackBase.z - bodyRight.z * 7.2 + backNormal.z * 13.2,
-        },
-        r: 10.8,
-      },
-      {
-        pt: {
-          x: upperBackBase.x + backNormal.x * 14.8,
-          y: upperBackBase.y + backNormal.y * 14.8,
-          z: upperBackBase.z + backNormal.z * 14.8,
-        },
-        r: 11.2,
-      },
-      {
-        pt: {
-          x: upperBackBase.x + bodyRight.x * 7.2 + backNormal.x * 13.2,
-          y: upperBackBase.y + bodyRight.y * 7.2 + backNormal.y * 13.2,
-          z: upperBackBase.z + bodyRight.z * 7.2 + backNormal.z * 13.2,
-        },
-        r: 10.8,
-      },
-      {
-        pt: {
-          x: upperBackBase.x + bodyRight.x * 13.5 + backNormal.x * 8.5,
-          y: upperBackBase.y + bodyRight.y * 13.5 + backNormal.y * 8.5,
-          z: upperBackBase.z + bodyRight.z * 13.5 + backNormal.z * 8.5,
-        },
-        r: 10.5,
-      },
-    ];
-    for (let i = 0; i < saddlePoints.length; i++) {
-      const sp = saddlePoints[i];
-      const proj = projectPoint(sp.pt);
-      saddleExtras.push({
-        depth: proj.depth + 2.5,
-        draw: () => {
-          ctx.fillStyle = black;
-          ctx.beginPath();
-          ctx.arc(proj.x, proj.y, sp.r, 0, TAU);
-          ctx.fill();
-        },
-      });
-    }
-
-    // Strict painter's-order depth sort: white torso/belly & white head stay CLEAN WHITE,
-    // black legs, black ears, black stub tail, and dorsal shoulder saddle sort cleanly in 3D!
-    paintDepthSortedEllipsoids(
-      ctx,
-      scene,
-      (e, legOrd) => {
-        if (legOrd >= 0) {
-          return { color: black, inflate: 1.08 };
-        }
-        if (e.partMask === PART_EAR) {
-          return { color: black, inflate: 1.08 };
-        }
-        if (e.partMask === PART_TAIL) {
-          return { color: black, inflate: 1.06 };
-        }
-        if (e.partMask & (PART_TORSO | PART_HEAD)) {
-          return { color: coat.fur, inflate: 1.02 };
-        }
-        return null;
-      },
-      saddleExtras
-    );
-
-    // Tightened slanted black panda eye patches (cleanly separated from chin/chest!)
-    for (const side of [-1, 1] as const) {
-      const eyePatch = computeSkullDecalFrame(skeleton, side * 0.5, 0.08);
-      const epAlpha = smoothstep(0.06, 0.36, eyePatch.facing);
-      if (epAlpha <= 0.01) continue;
-      const occ = scene.sampleDepthAt(eyePatch.px, eyePatch.py, PART_HEAD | PART_EAR);
-      if (occ > eyePatch.depth + 2.8) continue;
-      ctx.save();
-      ctx.globalAlpha = epAlpha;
-      ctx.transform(
-        eyePatch.ux,
-        eyePatch.uy,
-        eyePatch.vx,
-        eyePatch.vy,
-        eyePatch.px,
-        eyePatch.py
-      );
-      ctx.fillStyle = black;
-      ctx.beginPath();
-      ctx.ellipse(side * 0.6, 0.4, 8.8, 7.2, side * 0.34, 0, TAU);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    ctx.restore();
-    return;
-  }
-
-  if (coat.pattern === 'bunny') {
-    const pink = coat.innerEarColor ?? '#F7B4C4';
-    ctx.save();
-
-    // Pure-white (#FFFFFF) prominent pom-pom cotton tail painted in painter's order so it pops crisply!
-    paintDepthSortedEllipsoids(ctx, scene, (e) => {
-      if (e.partMask === PART_TAIL) {
-        return { color: '#FFFFFF', inflate: 1.06 };
-      }
-      if (e.partMask & (PART_TORSO | PART_HEAD)) {
-        return { color: coat.fur, inflate: 1.02 };
-      }
-      return null;
-    });
-
-    // Plump soft-pink inner-ear ovals projected cleanly onto the tall velvety bunny ears
-    const headFacing = dot3(skeleton.headAxes.z, VIEW_DIR);
-    const earAlpha = smoothstep(-0.04, 0.34, headFacing);
-    if (earAlpha > 0.01) {
-      ctx.fillStyle = pink;
-      ctx.globalAlpha = 0.88 * earAlpha;
-      for (const [ear, side] of [
-        [skeleton.earL, -1] as const,
-        [skeleton.earR, 1] as const,
-      ]) {
-        const spine = getBunnyEarSpine(ear, side, skeleton);
-        const pMid = projectPoint(spine[2]);
-        const occ = scene.sampleDepthAt(pMid.x, pMid.y, PART_EAR | PART_HEAD);
-        if (occ > pMid.depth + 3.5) continue;
-
-        const pStart = projectPoint(spine[1]);
-        const pEnd = projectPoint(spine[4]);
-        const cx = (pStart.x + pEnd.x) * 0.5;
-        const cy = (pStart.y + pEnd.y) * 0.5;
-        const ang = Math.atan2(pEnd.y - pStart.y, pEnd.x - pStart.x);
-        const len = Math.max(8, Math.hypot(pEnd.x - pStart.x, pEnd.y - pStart.y) * 0.62);
-        ctx.beginPath();
-        ctx.ellipse(cx, cy, len, 4.0, ang, 0, TAU);
-        ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-    }
-
-    // Soft permanent bunny blush cheeks (strict minFacing + depth test)
-    for (const side of [-1, 1] as const) {
-      const cheek = computeSkullDecalFrame(skeleton, side * 0.78, -0.18);
-      const cAlpha = smoothstep(0.08, 0.38, cheek.facing);
-      if (cAlpha <= 0.01) continue;
-      const occ = scene.sampleDepthAt(cheek.px, cheek.py, PART_HEAD | PART_EAR);
-      if (occ > cheek.depth + 2.8) continue;
-      ctx.save();
-      ctx.globalAlpha = 0.42 * cAlpha;
-      ctx.transform(cheek.ux, cheek.uy, cheek.vx, cheek.vy, cheek.px, cheek.py);
-      ctx.fillStyle = pink;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 6.2, 4.2, 0, 0, TAU);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    ctx.restore();
-    return;
-  }
-
-  if (coat.pattern === 'duck') {
-    const orange = coat.beakColor ?? '#F59B23';
-    ctx.save();
-
-    // Painter's-order depth sort:
-    // - PART_BEAK -> orange, occluded cleanly by white PART_HEAD in Back 3/4 view!
-    // - PART_LEG_BL | PART_LEG_BR -> orange (ONLY 2 biped webbed feet, ZERO front legs!), occluded cleanly by egg torso!
-    paintDepthSortedEllipsoids(ctx, scene, (e) => {
-      if (e.partMask === PART_BEAK) {
-        return { color: orange, inflate: 1.08 };
-      }
-      if (e.partMask === PART_LEG_BL || e.partMask === PART_LEG_BR) {
-        return { color: orange, inflate: 1.08 };
-      }
-      if (e.partMask & (PART_TORSO | PART_HEAD | PART_WING | PART_TAIL)) {
-        return { color: coat.fur, inflate: 1.02 };
-      }
-      return null;
-    });
-
-    // Subtle fanned toe-webbing lines on visible webbed feet
-    for (const [leg, mask] of [
-      [skeleton.legBL, PART_LEG_BL] as const,
-      [skeleton.legBR, PART_LEG_BR] as const,
-    ]) {
-      const pPaw = projectPoint(leg.paw);
-      const pToe = projectPoint(leg.toe);
-      const occ = scene.sampleDepthAt(pToe.x, pToe.y, mask);
-      if (occ > pToe.depth + 2.5) continue;
-      const dirX = pToe.x - pPaw.x;
-      const dirY = pToe.y - pPaw.y;
-      const dLen = Math.hypot(dirX, dirY);
-      if (dLen < 0.8) continue;
-      const fx = dirX / dLen;
-      const fy = dirY / dLen;
-      const rx = -fy;
-      const ry = fx;
-
-      ctx.strokeStyle = '#B8640C';
-      ctx.lineWidth = 1.25;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      for (const spread of [-0.45, 0, 0.45]) {
-        ctx.moveTo(pPaw.x + fx * 1.5, pPaw.y + fy * 1.5);
-        ctx.lineTo(
-          pToe.x + fx * 1.8 + rx * spread * 6.0,
-          pToe.y + fy * 1.8 + ry * spread * 6.0
-        );
-      }
-      ctx.stroke();
-    }
-
-    // Crisp feathered wing contour lines on the protruding side wings
-    const wings = getDuckWingTransforms(skeleton);
-    for (let i = 0; i < wings.length; i++) {
-      const w = wings[i];
-      const wingNormal = {
-        x: w.right.x * w.side,
-        y: w.right.y * w.side,
-        z: w.right.z * w.side,
-      };
-      const facing = dot3(wingNormal, VIEW_DIR);
-      const wAlpha = smoothstep(-0.08, 0.34, facing);
-      if (wAlpha <= 0.01) continue;
-
-      const pWing = projectPoint(w.center);
-      const occ = scene.sampleDepthAt(pWing.x, pWing.y, PART_WING);
-      if (occ > pWing.depth + 3.2) continue;
-
-      const fwd2d = projectDir2D(w.fwd);
-      const ang = Math.atan2(fwd2d.y, fwd2d.x);
-      ctx.save();
-      ctx.globalAlpha = 0.72 * wAlpha;
-      ctx.translate(pWing.x, pWing.y);
-      ctx.rotate(ang);
-      ctx.strokeStyle = coat.rim;
-      ctx.lineWidth = 1.9;
-      ctx.lineCap = 'round';
-      // Outer feathered wing contour arc + two subtle feather notches
-      ctx.beginPath();
-      ctx.arc(0, 0.5, 11.0, 0.15, Math.PI - 0.12);
-      ctx.stroke();
-      ctx.lineWidth = 1.35;
-      ctx.beginPath();
-      ctx.moveTo(-4.5, 4.5);
-      ctx.quadraticCurveTo(-8.5, 3.0, -10.5, 0.5);
-      ctx.moveTo(-1.0, 7.2);
-      ctx.quadraticCurveTo(-5.5, 6.2, -8.2, 3.8);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    ctx.restore();
-    return;
-  }
-
-  if (coat.pattern === 'redPanda') {
-    const dark = coat.pointColor ?? '#3A1E15';
-    const white = coat.bibColor ?? '#FAF2E4';
-    ctx.save();
-
-    // Painter's-order depth-sorted chunky dark-brown legs (NEVER bleed through rufous back!)
-    paintDepthSortedEllipsoids(ctx, scene, (e, legOrd) => {
-      if (legOrd >= 0) {
-        return { color: dark, inflate: 1.08 };
-      }
-      if (e.partMask & (PART_TORSO | PART_HEAD | PART_EAR | PART_TAIL)) {
-        return { color: coat.fur, inflate: 1.02 };
-      }
-      return null;
-    });
-
-    // Dark-brown belly strip (depth-tested!)
-    const bellyPt = quadBezier3(skeleton.pelvis, spineMid, skeleton.chest, 0.48);
-    const bellyCenter: Vec3 = {
-      x: bellyPt.x - backNormal.x * 11.0,
-      y: bellyPt.y - backNormal.y * 11.0,
-      z: bellyPt.z - backNormal.z * 11.0,
-    };
-    drawProjected3DPatch(
-      ctx,
-      bellyCenter,
-      { x: -backNormal.x, y: -backNormal.y, z: -backNormal.z },
-      13.2,
-      8.8,
-      0,
-      dark,
-      -0.08,
-      false,
-      scene,
-      PART_TORSO
-    );
-
-    // Depth-culled bold alternating dark-brown rings + dark tip along the huge low horizontal striped tail
-    const rpTail = getSpeciesTailChain(skeleton, rig, false);
-    ctx.strokeStyle = dark;
-    ctx.lineCap = 'round';
-    for (let i = 2; i < rpTail.points.length - 1; i += 2) {
-      const pPrev = projectPoint(rpTail.points[i - 1]);
-      const pCur = projectPoint(rpTail.points[i]);
-      const pNext = projectPoint(rpTail.points[i + 1]);
-      const occ = scene.sampleDepthAt(pCur.x, pCur.y, PART_TAIL);
-      if (occ > pCur.depth + 2.6) continue;
-
-      const tx = pNext.x - pPrev.x;
-      const ty = pNext.y - pPrev.y;
-      const tl = Math.hypot(tx, ty);
-      if (tl < 0.4) continue;
-      const nx = -ty / tl;
-      const ny = tx / tl;
-      const r = rpTail.radii[i] * 1.06;
-      ctx.lineWidth = Math.max(4.6, r * 0.54);
-      ctx.beginPath();
-      ctx.moveTo(pCur.x - nx * r, pCur.y - ny * r);
-      ctx.lineTo(pCur.x + nx * r, pCur.y + ny * r);
-      ctx.stroke();
-    }
-    if (rpTail.points.length >= 2) {
-      const pTip = projectPoint(rpTail.points[rpTail.points.length - 1]);
-      const occ = scene.sampleDepthAt(pTip.x, pTip.y, PART_TAIL);
-      if (occ <= pTip.depth + 2.6) {
-        ctx.fillStyle = dark;
-        ctx.beginPath();
-        ctx.arc(pTip.x, pTip.y, rpTail.radii[rpTail.radii.length - 1] * 1.08, 0, TAU);
-        ctx.fill();
-      }
-    }
-
-    // Clean curved white outer ear rim arch (NO center toothpick stick!)
-    const { x: hx, z: hz } = skeleton.headAxes;
-    const hs = rig.headScale;
-    for (const [ear, side] of [
-      [skeleton.earL, -1] as const,
-      [skeleton.earR, 1] as const,
-    ]) {
-      const rawAxis = sub3(ear.tip, ear.base);
-      const tip: Vec3 = {
-        x: ear.base.x + rawAxis.x * rig.earLenScale + hx.x * (side * rig.earOutwardShift * hs),
-        y: ear.base.y + rawAxis.y * rig.earLenScale + hx.y * (side * rig.earOutwardShift * hs),
-        z: ear.base.z + rawAxis.z * rig.earLenScale + hx.z * (side * rig.earOutwardShift * hs),
-      };
-      const midCheck = projectPoint(lerp3(ear.base, tip, 0.58));
-      const occ = scene.sampleDepthAt(midCheck.x, midCheck.y, PART_EAR);
-      if (occ > midCheck.depth + 3.2) continue;
-
-      const eUp = norm3(sub3(tip, ear.base));
-      const dotF = dot3(hz, eUp);
-      let eFront: Vec3 = {
-        x: hz.x - eUp.x * dotF,
-        y: hz.y - eUp.y * dotF,
-        z: hz.z - eUp.z * dotF,
-      };
-      eFront = len3(eFront) > 1e-4 ? norm3(eFront) : hx;
-      // Outward lateral vector pointing away from crown center
-      const rawSide = norm3(cross3(eUp, eFront));
-      const outSign = dot3(rawSide, hx) * side >= 0 ? 1 : -1;
-      const eOut: Vec3 = {
-        x: rawSide.x * outSign,
-        y: rawSide.y * outSign,
-        z: rawSide.z * outSign,
-      };
-
-      const pOuterBase = projectPoint({
-        x: lerp3(ear.base, tip, 0.2).x + eOut.x * (8.4 * hs),
-        y: lerp3(ear.base, tip, 0.2).y + eOut.y * (8.4 * hs),
-        z: lerp3(ear.base, tip, 0.2).z + eOut.z * (8.4 * hs),
-      });
-      const pOuterMid = projectPoint({
-        x: lerp3(ear.base, tip, 0.6).x + eOut.x * (6.2 * hs),
-        y: lerp3(ear.base, tip, 0.6).y + eOut.y * (6.2 * hs),
-        z: lerp3(ear.base, tip, 0.6).z + eOut.z * (6.2 * hs),
-      });
-      const pTip = projectPoint(tip);
-      const pInnerUpper = projectPoint({
-        x: lerp3(ear.base, tip, 0.68).x - eOut.x * (4.6 * hs),
-        y: lerp3(ear.base, tip, 0.68).y - eOut.y * (4.6 * hs),
-        z: lerp3(ear.base, tip, 0.68).z - eOut.z * (4.6 * hs),
-      });
-
-      ctx.strokeStyle = white;
-      ctx.lineWidth = 3.6;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.moveTo(pOuterBase.x, pOuterBase.y);
-      ctx.quadraticCurveTo(pOuterMid.x, pOuterMid.y, pTip.x, pTip.y);
-      ctx.quadraticCurveTo(
-        lerp(pTip.x, pInnerUpper.x, 0.5),
-        lerp(pTip.y, pInnerUpper.y, 0.5) - 1.2,
-        pInnerUpper.x,
-        pInnerUpper.y
-      );
-      ctx.stroke();
-    }
-
-    // White muzzle, wide triangular white cheek fluff, bold white eyebrows & clean russet tear stripes
-    const muzzle = computeSkullDecalFrame(skeleton, 0, -0.32);
-    const mAlpha = smoothstep(0.08, 0.34, muzzle.facing);
-    if (mAlpha > 0.01) {
-      const occ = scene.sampleDepthAt(muzzle.px, muzzle.py, PART_HEAD | PART_EAR);
-      if (occ <= muzzle.depth + 2.8) {
+    if (coat.pattern === 'panda') {
+      const black = coat.patchColor ?? '#1A1A1E';
+      for (const side of [-1, 1] as const) {
+        const eyePatch = computeSkullDecalFrame(skeleton, side * 0.5, 0.08);
+        const epAlpha = smoothstep(0.06, 0.36, eyePatch.facing);
+        if (epAlpha <= 0.01) continue;
         ctx.save();
-        ctx.globalAlpha = mAlpha;
+        ctx.globalAlpha *= epAlpha;
+        ctx.transform(
+          eyePatch.ux,
+          eyePatch.uy,
+          eyePatch.vx,
+          eyePatch.vy,
+          eyePatch.px,
+          eyePatch.py
+        );
+        ctx.fillStyle = black;
+        ctx.beginPath();
+        ctx.ellipse(side * 0.6, 0.4, 8.8, 7.2, side * 0.34, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+      return;
+    }
+
+    if (coat.pattern === 'bunny') {
+      const pink = coat.innerEarColor ?? '#F7B4C4';
+      for (const side of [-1, 1] as const) {
+        const cheek = computeSkullDecalFrame(skeleton, side * 0.78, -0.18);
+        const cAlpha = smoothstep(0.08, 0.38, cheek.facing);
+        if (cAlpha <= 0.01) continue;
+        ctx.save();
+        ctx.globalAlpha *= 0.42 * cAlpha;
+        ctx.transform(cheek.ux, cheek.uy, cheek.vx, cheek.vy, cheek.px, cheek.py);
+        ctx.fillStyle = pink;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 6.2, 4.2, 0, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+      return;
+    }
+
+    if (coat.pattern === 'redPanda') {
+      const dark = coat.pointColor ?? '#3A1E15';
+      const white = coat.bibColor ?? '#FAF2E4';
+
+      const muzzle = computeSkullDecalFrame(skeleton, 0, -0.32);
+      const mAlpha = smoothstep(0.08, 0.34, muzzle.facing);
+      if (mAlpha > 0.01) {
+        ctx.save();
+        ctx.globalAlpha *= mAlpha;
         ctx.transform(muzzle.ux, muzzle.uy, muzzle.vx, muzzle.vy, muzzle.px, muzzle.py);
         ctx.fillStyle = white;
         ctx.beginPath();
@@ -1756,17 +1677,13 @@ function drawCoatPatterns(
         ctx.fill();
         ctx.restore();
       }
-    }
 
-    for (const side of [-1, 1] as const) {
-      // Wide triangular white cheek fluff (strict minFacing >= 0.08 + depth test)
-      const cheek = computeSkullDecalFrame(skeleton, side * 0.84, -0.18);
-      const cAlpha = smoothstep(0.08, 0.36, cheek.facing);
-      if (cAlpha > 0.01) {
-        const occ = scene.sampleDepthAt(cheek.px, cheek.py, PART_HEAD | PART_EAR);
-        if (occ <= cheek.depth + 2.8) {
+      for (const side of [-1, 1] as const) {
+        const cheek = computeSkullDecalFrame(skeleton, side * 0.84, -0.18);
+        const cAlpha = smoothstep(0.08, 0.36, cheek.facing);
+        if (cAlpha > 0.01) {
           ctx.save();
-          ctx.globalAlpha = cAlpha;
+          ctx.globalAlpha *= cAlpha;
           ctx.transform(cheek.ux, cheek.uy, cheek.vx, cheek.vy, cheek.px, cheek.py);
           ctx.fillStyle = white;
           ctx.beginPath();
@@ -1777,16 +1694,12 @@ function drawCoatPatterns(
           ctx.fill();
           ctx.restore();
         }
-      }
 
-      // Bold white eyebrows
-      const brow = computeSkullDecalFrame(skeleton, side * 0.44, 0.44);
-      const bAlpha = smoothstep(0.08, 0.36, brow.facing);
-      if (bAlpha > 0.01) {
-        const occ = scene.sampleDepthAt(brow.px, brow.py, PART_HEAD | PART_EAR);
-        if (occ <= brow.depth + 2.8) {
+        const brow = computeSkullDecalFrame(skeleton, side * 0.44, 0.44);
+        const bAlpha = smoothstep(0.08, 0.36, brow.facing);
+        if (bAlpha > 0.01) {
           ctx.save();
-          ctx.globalAlpha = bAlpha;
+          ctx.globalAlpha *= bAlpha;
           ctx.transform(brow.ux, brow.uy, brow.vx, brow.vy, brow.px, brow.py);
           ctx.fillStyle = white;
           ctx.beginPath();
@@ -1794,16 +1707,12 @@ function drawCoatPatterns(
           ctx.fill();
           ctx.restore();
         }
-      }
 
-      // Clean russet-chocolate tear stripe beneath eye
-      const tear = computeSkullDecalFrame(skeleton, side * 0.46, -0.22);
-      const tAlpha = smoothstep(0.08, 0.36, tear.facing);
-      if (tAlpha > 0.01) {
-        const occ = scene.sampleDepthAt(tear.px, tear.py, PART_HEAD | PART_EAR);
-        if (occ <= tear.depth + 2.8) {
+        const tear = computeSkullDecalFrame(skeleton, side * 0.46, -0.22);
+        const tAlpha = smoothstep(0.08, 0.36, tear.facing);
+        if (tAlpha > 0.01) {
           ctx.save();
-          ctx.globalAlpha = 0.82 * tAlpha;
+          ctx.globalAlpha *= 0.82 * tAlpha;
           ctx.transform(tear.ux, tear.uy, tear.vx, tear.vy, tear.px, tear.py);
           ctx.fillStyle = dark;
           ctx.beginPath();
@@ -1813,9 +1722,52 @@ function drawCoatPatterns(
         }
       }
     }
+  };
 
-    ctx.restore();
-  }
+  const drawHeadGroup = (): void => {
+    // 1. Far ears (behind skull)
+    for (let i = 0; i < farEars.length; i++) {
+      drawSingleEar(farEars[i]);
+    }
+    // 2. Far beak (Duck Back 3/4 — cleanly occluded by skull!)
+    if (!beakInFront) {
+      drawBeak();
+    }
+    // 3. Skull / cheeks / snout solid fur base
+    for (let i = 0; i < headEllipsoids.length; i++) {
+      drawProjectedEllipsoidFill(ctx, headEllipsoids[i], coat.fur, 1.02);
+    }
+    // Bridge multi-segment capybara rectangular snout smoothly
+    if (rig.snoutStyle === 'capybara' && headEllipsoids.length >= 6) {
+      drawEllipsoidBridge(ctx, headEllipsoids[3], headEllipsoids[4], coat.fur, 1.02);
+      drawEllipsoidBridge(ctx, headEllipsoids[4], headEllipsoids[5], coat.fur, 1.02);
+    }
+    // 4. Head surface markings
+    drawHeadSurfaceMarkings();
+    // 5. Near beak (Duck Front / Side)
+    if (beakInFront) {
+      drawBeak();
+    }
+    // 6. Near ears (in front of skull)
+    for (let i = 0; i < nearEars.length; i++) {
+      drawSingleEar(nearEars[i]);
+    }
+  };
+
+  // ---------------------------------------------------------------------------
+  // 4. Unified Deterministic Layer Execution Order (inside silhouetteLoops clip)
+  // ---------------------------------------------------------------------------
+  ctx.save();
+  if (!headInFront) drawHeadGroup();
+  drawTailLayer(backTailIdxs, false);
+  drawWingsLayer(farWings);
+  drawLegsLayer(farLegs);
+  drawTorsoLayer();
+  drawWingsLayer(nearWings);
+  drawLegsLayer(nearLegs);
+  drawTailLayer(frontTailIdxs, true);
+  if (headInFront) drawHeadGroup();
+  ctx.restore();
 }
 
 function drawSingleEye(
@@ -2533,7 +2485,8 @@ function drawEllipsoidDepthCrease(
   rimColor: string,
   samples: number,
   depthThreshold: number,
-  lineWidth: number
+  lineWidth: number,
+  excludeMask = e.partMask
 ): void {
   const tr = e.sxx + e.syy;
   const diff = e.sxx - e.syy;
@@ -2573,8 +2526,8 @@ function drawEllipsoidDepthCrease(
     }
 
     const dFront = e.sd + e.kx * (px - e.sx) + e.ky * (py - e.sy);
-    const dBack = scene.sampleDepthAt(px + nx * 2.8, py + ny * 2.8, e.partMask);
-    const dOcclude = scene.sampleDepthAt(px, py, e.partMask);
+    const dBack = scene.sampleDepthAt(px + nx * 2.8, py + ny * 2.8, excludeMask);
+    const dOcclude = scene.sampleDepthAt(px, py, excludeMask);
 
     const isCrease =
       dBack > -1e5 &&
@@ -2667,7 +2620,8 @@ function drawRimHighlights(
     coat.rim,
     34,
     4.4,
-    isBlackCat ? 1.6 : 1.45
+    isBlackCat ? 1.6 : 1.45,
+    PART_HEAD | PART_EAR | PART_BEAK
   );
 
   // Crisp depth crease on Duck wings and Bunny pom-pom tail!
@@ -2714,8 +2668,11 @@ function drawRimHighlights(
 
         const dBack = scene.sampleDepthAt(ex + nx * 2.5, ey + ny * 2.5, partMask);
         const dOcclude = scene.sampleDepthAt(ex, ey, partMask);
+        const surfaceDepth = pCur.depth + r * 0.45;
         const isOverlap =
-          dBack > -1e5 && pCur.depth > dBack + 4.8 && dOcclude <= pCur.depth + 1.5;
+          dBack > -1e5 &&
+          surfaceDepth > dBack + 4.2 &&
+          dOcclude <= surfaceDepth + 1.5;
 
         if (isOverlap) {
           if (!drawing) {
@@ -2753,22 +2710,36 @@ function drawRimHighlights(
     for (let i = 0; i < legDefs.length; i++) {
       const { leg, mask } = legDefs[i];
       const thick = leg.front ? rig.frontLegThickness : rig.backLegThickness;
+      const hipR = (leg.front ? 5.7 : 6.5) * thick;
+      const kneeR = 4.4 * thick;
+      const pawR = 3.8 * thick;
+      const footR = 3.5 * thick;
       drawChainCrease(
         [
           leg.hip,
+          lerp3(leg.hip, leg.knee, 0.25),
           lerp3(leg.hip, leg.knee, 0.5),
+          lerp3(leg.hip, leg.knee, 0.75),
           leg.knee,
+          lerp3(leg.knee, leg.paw, 0.25),
           lerp3(leg.knee, leg.paw, 0.5),
+          lerp3(leg.knee, leg.paw, 0.75),
           leg.paw,
+          lerp3(leg.paw, leg.foot, 0.5),
           leg.foot,
         ],
         [
-          (leg.front ? 5.7 : 6.5) * thick,
-          5.0 * thick,
-          4.4 * thick,
-          4.0 * thick,
-          3.8 * thick,
-          3.5 * thick,
+          hipR,
+          lerp(hipR, kneeR, 0.25),
+          lerp(hipR, kneeR, 0.5),
+          lerp(hipR, kneeR, 0.75),
+          kneeR,
+          lerp(kneeR, pawR, 0.25),
+          lerp(kneeR, pawR, 0.5),
+          lerp(kneeR, pawR, 0.75),
+          pawR,
+          lerp(pawR, footR, 0.5),
+          footR,
         ],
         mask
       );
@@ -3996,9 +3967,14 @@ export function drawCatBones(
   ctx.restore();
 }
 
-function modulatePoseForRig(pose: CatPoseData, rig: SpeciesRig): CatPoseData {
+export function modulatePoseForRig(pose: CatPoseData, rig: SpeciesRig): CatPoseData {
+  const hasShortLegs =
+    rig.limbMode === 'quadruped' &&
+    rig.strideScale === undefined &&
+    (rig.frontLegScale < 0.95 || rig.backLegScale < 0.95);
   const needsMod =
     rig.strideScale !== undefined ||
+    hasShortLegs ||
     rig.buttWiggle !== undefined ||
     rig.limbMode === 'hopper' ||
     rig.limbMode === 'biped' ||
@@ -4024,13 +4000,35 @@ function modulatePoseForRig(pose: CatPoseData, rig: SpeciesRig): CatPoseData {
   );
   const moveW = strideEnergy * standWeight;
 
-  // Corgi: shorter stubby stride + cute butt wiggle
+  const isStretch = pose.chest.y > 32 && pose.legFL.y > 8 && pose.legFR.y > 8;
+  const isSwat =
+    pose.fx.impactL > 0.01 ||
+    pose.fx.impactR > 0.01 ||
+    (strideEnergy < 0.28 &&
+      (pose.legFL.y > 10 ||
+        pose.legFR.y > 10 ||
+        pose.legFL.z > 30 ||
+        pose.legFR.z > 30));
+
+  // Corgi & short-legged quadrupeds: scale stride excursion so stubby legs never hyper-extend
   if (rig.strideScale !== undefined && rig.strideScale !== 1) {
     const s = lerp(1, rig.strideScale, standWeight);
     out.legFL.z = 17 + (out.legFL.z - 17) * s;
     out.legFR.z = 17 + (out.legFR.z - 17) * s;
     out.legBL.z = -17 + (out.legBL.z + 17) * s;
     out.legBR.z = -17 + (out.legBR.z + 17) * s;
+  } else if (hasShortLegs) {
+    const autoScale = Math.min(
+      1,
+      (Math.min(rig.frontLegScale, rig.backLegScale) / rig.spineLengthScale) * 1.15
+    );
+    if (autoScale < 1) {
+      const s = lerp(1, autoScale, standWeight);
+      out.legFL.z = 17 + (out.legFL.z - 17) * s;
+      out.legFR.z = 17 + (out.legFR.z - 17) * s;
+      out.legBL.z = -17 + (out.legBL.z + 17) * s;
+      out.legBR.z = -17 + (out.legBR.z + 17) * s;
+    }
   }
   if (rig.buttWiggle) {
     const wiggle = clamp(strideDiffB / 14, -1, 1) * standWeight;
@@ -4038,7 +4036,7 @@ function modulatePoseForRig(pose: CatPoseData, rig: SpeciesRig): CatPoseData {
     out.pelvis.x += wiggle * 1.4;
   }
 
-  // Bunny: synchronized two-hind-leg bouncy hop feel on walk/run
+  // Bunny: synchronized two-hind-leg bouncy hop + keep tiny front paws adorably tucked against chest
   if (rig.limbMode === 'hopper' && moveW > 0.01) {
     const avgBZ = (pose.legBL.z + pose.legBR.z) * 0.5;
     const avgBY = (pose.legBL.y + pose.legBR.y) * 0.5;
@@ -4049,14 +4047,45 @@ function modulatePoseForRig(pose: CatPoseData, rig: SpeciesRig): CatPoseData {
     out.legBR.y = lerp(out.legBR.y, avgBY, hopSync);
     out.root.y += Math.max(0, avgBY) * 0.36 * moveW;
     out.root.pitch -= clamp((avgBZ + 17) * 0.012, -0.14, 0.14) * moveW;
+
+    if (!isSwat && !isStretch) {
+      const frontTuck = clamp(moveW * 1.6, 0, 1) * standWeight;
+      out.legFL.x = lerp(out.legFL.x, -10, frontTuck * 0.9);
+      out.legFL.y = lerp(out.legFL.y, 0, frontTuck * 0.92);
+      out.legFL.z = lerp(out.legFL.z, 17, frontTuck * 0.92);
+      out.legFR.x = lerp(out.legFR.x, 10, frontTuck * 0.9);
+      out.legFR.y = lerp(out.legFR.y, 0, frontTuck * 0.92);
+      out.legFR.z = lerp(out.legFR.z, 17, frontTuck * 0.92);
+    }
   }
 
-  // Duck: comical alternating biped waddle on walk/run
-  if (rig.limbMode === 'biped' && rig.waddleRoll && moveW > 0.01) {
-    const waddle =
-      clamp(strideDiffB / 14, -1, 1) +
-      Math.sin(pose.tail.phase * 2.0) * 0.55 * moveW;
-    out.root.roll += clamp(waddle, -1.1, 1.1) * rig.waddleRoll * moveW;
+  // Duck: compact biped webbed-foot stride under COM + calmer wing walk oscillation + comical waddle
+  if (rig.limbMode === 'biped') {
+    const bipedStride = lerp(1, 0.72, standWeight);
+    out.legBL.z = -17 + (out.legBL.z + 17) * bipedStride;
+    out.legBR.z = -17 + (out.legBR.z + 17) * bipedStride;
+
+    if (!isSwat && !isStretch) {
+      const runSignal = smoothstep(
+        0.65,
+        1.0,
+        (Math.abs(pose.legBL.z + 17 + (pose.legBR.z + 17)) +
+          Math.max(pose.legFL.y, pose.legFR.y) * 1.5) /
+          24
+      );
+      const wingDamp = lerp(1, lerp(0.55, 1.0, runSignal), standWeight);
+      out.legFL.z = 17 + (out.legFL.z - 17) * wingDamp;
+      out.legFR.z = 17 + (out.legFR.z - 17) * wingDamp;
+      out.legFL.y *= wingDamp;
+      out.legFR.y *= wingDamp;
+    }
+
+    if (rig.waddleRoll && moveW > 0.01) {
+      const waddle =
+        clamp(strideDiffB / 14, -1, 1) +
+        Math.sin(pose.tail.phase * 2.0) * 0.55 * moveW;
+      out.root.roll += clamp(waddle, -1.1, 1.1) * rig.waddleRoll * moveW;
+    }
   }
 
   // Capybara: unbothered zen chill (damp bounce/head wobble, no blep)
@@ -4071,10 +4100,20 @@ function modulatePoseForRig(pose: CatPoseData, rig: SpeciesRig): CatPoseData {
     out.mouth.blep = 0;
   }
 
-  // Ghost: smooth eerie glide tilt
+  // Ghost: smooth eerie glide tilt + zero front limbs popping during walk/run
   if (rig.limbMode === 'ghost') {
     out.root.pitch += 0.06 * moveW;
     out.root.squash *= 0.68;
+    if (!isStretch && !isSwat) {
+      out.legFL.x = lerp(out.legFL.x, -10, standWeight);
+      out.legFL.y = lerp(out.legFL.y, 0, standWeight);
+      out.legFL.z = lerp(out.legFL.z, 17, standWeight);
+      out.legFL.curl = lerp(out.legFL.curl, 0, standWeight);
+      out.legFR.x = lerp(out.legFR.x, 10, standWeight);
+      out.legFR.y = lerp(out.legFR.y, 0, standWeight);
+      out.legFR.z = lerp(out.legFR.z, 17, standWeight);
+      out.legFR.curl = lerp(out.legFR.curl, 0, standWeight);
+    }
   }
 
   return out;

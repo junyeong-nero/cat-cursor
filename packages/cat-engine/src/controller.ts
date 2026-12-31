@@ -1371,11 +1371,16 @@ export function createCatController(
       localPose.fx.blush = clamp(localPose.fx.blush + closeUpDerp * 0.2, 0, 1);
     }
 
-    // 7. 4-foot IK foot-locking step planner (fades smoothly to 0 by runBlend so running never snaps)
+    // 7. 4-foot IK foot-locking step planner (restricted to idle pivoting so it never double-steps on poseWalk)
     const runLockFade = 1 - smoothstep(0.1, 0.55, runBlend);
     const speedLockFade =
-      1 - smoothstep(CONTROLLER_TUNING.walkExitSpeed, CONTROLLER_TUNING.walkEnterSpeed * 2.2, speed);
-    const footLockInfluence = isLocomotionState(state) ? runLockFade * speedLockFade : 0;
+      1 -
+      smoothstep(
+        CONTROLLER_TUNING.walkExitSpeed * 0.5,
+        CONTROLLER_TUNING.walkEnterSpeed,
+        speed
+      );
+    const footLockInfluence = state === 'idle' ? runLockFade * speedLockFade : 0;
 
     if (footLockInfluence > 0.02) {
       // Check which diagonal group is currently stepping so adjacent feet alternate cleanly
