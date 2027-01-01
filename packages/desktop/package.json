@@ -10,6 +10,8 @@
     "build:ts": "tsc -p tsconfig.json",
     "build:renderer": "vite build --config vite.renderer.config.ts",
     "build:native": "node scripts/build-native.mjs",
+    "build:mac-app": "pnpm run build && node scripts/build-mac-app.mjs",
+    "install:mac": "pnpm run build && node scripts/build-mac-app.mjs --install",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
     "test": "vitest run",
     "package": "pnpm run build && electron-builder"

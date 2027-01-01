@@ -347,6 +347,13 @@ function syncOverlayBounds(): void {
 
 function applyLoginItemSetting(enabled: boolean): void {
   try {
+    if (!app.isPackaged) {
+      // Avoid registering bare dev Electron.app (without app path) as a broken macOS login item.
+      if (!enabled) {
+        app.setLoginItemSettings({ openAtLogin: false });
+      }
+      return;
+    }
     app.setLoginItemSettings({
       openAtLogin: enabled,
       openAsHidden: true,
