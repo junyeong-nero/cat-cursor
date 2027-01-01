@@ -1422,15 +1422,22 @@ function buildPawSequence(side: -1 | 1): SequenceSpec {
           tail: { lift: 0.38, side: 0.24 * side },
           eyes: { open: 1.1, derp: 0.2 },
           mouth: { open: 0.05, blep: 0.15 },
-          fx: { [impactField]: 0.28, blush: 0.32 },
+          fx: { [impactField]: 0.56, blush: 0.32 },
         },
       },
       {
-        t: 0.72,
+        t: 0.78,
         pose: {
           root: { squash: -0.025 },
           eyes: { open: 1.02, derp: 0.05 },
-          fx: { [impactField]: 0, blush: 0.12 },
+          fx: { [impactField]: 0.14, blush: 0.12 },
+        },
+      },
+      {
+        t: 0.92,
+        pose: {
+          eyes: { open: 1, derp: 0 },
+          fx: { [impactField]: 0, blush: 0.04 },
         },
       },
       {
@@ -1550,15 +1557,22 @@ const evalPawBothSeq = lazySequence(() => ({
         tail: { lift: 0.44, curlUp: 0.18 },
         eyes: { open: 1.1, derp: 0.2 },
         mouth: { open: 0.08, blep: 0.15 },
-        fx: { impactL: 0.28, impactR: 0.28, blush: 0.32 },
+        fx: { impactL: 0.56, impactR: 0.56, blush: 0.32 },
       },
     },
     {
-      t: 0.72,
+      t: 0.78,
       pose: {
         root: { squash: -0.03 },
         eyes: { open: 1.02, derp: 0.05 },
-        fx: { impactL: 0, impactR: 0, blush: 0.12 },
+        fx: { impactL: 0.14, impactR: 0.14, blush: 0.12 },
+      },
+    },
+    {
+      t: 0.92,
+      pose: {
+        eyes: { open: 1, derp: 0 },
+        fx: { impactL: 0, impactR: 0, blush: 0.04 },
       },
     },
     {

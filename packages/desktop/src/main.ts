@@ -784,6 +784,12 @@ function startInputTracking(): void {
   tracker = new GlobalInputTracker();
   accessibilityTrusted = tracker.isTrusted();
 
+  // On packaged macOS app launch, prompt once if Accessibility isn't granted yet
+  // so "Cat Cursor" appears in System Settings -> Privacy & Security -> Accessibility.
+  if (process.platform === 'darwin' && app.isPackaged && !accessibilityTrusted) {
+    openMacAccessibilitySettings();
+  }
+
   tracker.on('input', (event: NativeInputEvent) => {
     if (event.type === 'fullscreen') {
       fullscreenActive = event.active;

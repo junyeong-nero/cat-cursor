@@ -3502,16 +3502,33 @@ function drawImpactBurst(
   if (intensity <= 0.02) return;
   const p = projectPoint(paw3D);
   const progress = 1 - clamp(intensity, 0, 1);
-  const innerR = 5.0 + progress * 9.5;
-  const outerR = innerR + 7.5 + intensity * 7.5;
+  const innerR = 5.5 + progress * 12.0;
+  const outerR = innerR + 8.5 + intensity * 9.5;
 
   ctx.save();
   ctx.translate(p.x, p.y);
-  ctx.globalAlpha = clamp(intensity * 1.2, 0, 1);
+  ctx.globalAlpha = clamp(intensity * 1.25, 0, 1);
   ctx.lineCap = 'round';
 
-  if (intensity > 0.35) {
-    const flashR = 5.5 + intensity * 4.5;
+  // Crisp expanding click shockwave ring
+  const ringRx = 9.0 + progress * 22.0;
+  const ringRy = ringRx * 0.62;
+  ctx.save();
+  ctx.globalAlpha *= clamp((1 - progress) * 0.9, 0, 1);
+  ctx.strokeStyle = STICKER_OUTLINE_COLOR;
+  ctx.lineWidth = 4.2 * (1 - progress * 0.45);
+  ctx.beginPath();
+  ctx.ellipse(0, 1.5, ringRx, ringRy, 0, 0, TAU);
+  ctx.stroke();
+  ctx.strokeStyle = '#FFD43B';
+  ctx.lineWidth = 2.1 * (1 - progress * 0.45);
+  ctx.beginPath();
+  ctx.ellipse(0, 1.5, ringRx, ringRy, 0, 0, TAU);
+  ctx.stroke();
+  ctx.restore();
+
+  if (intensity > 0.28) {
+    const flashR = 6.5 + intensity * 5.2;
     ctx.save();
     ctx.rotate(side * 0.25);
     ctx.beginPath();
@@ -3523,7 +3540,7 @@ function drawImpactBurst(
     }
     ctx.closePath();
     ctx.strokeStyle = STICKER_OUTLINE_COLOR;
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = 2.8;
     ctx.lineJoin = 'round';
     ctx.stroke();
     ctx.fillStyle = '#FFE052';
