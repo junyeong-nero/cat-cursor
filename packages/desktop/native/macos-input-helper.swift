@@ -4,7 +4,7 @@ import CoreGraphics
 import Foundation
 
 private let moveMinIntervalSec: CFAbsoluteTime = 1.0 / 120.0
-private let pollIntervalSec: TimeInterval = 1.0 / 60.0
+private let pollIntervalSec: TimeInterval = 1.0 / 120.0
 private let fullscreenCheckIntervalSec: TimeInterval = 0.25
 private let trustCheckIntervalSec: CFAbsoluteTime = 1.0
 private let systemDefinedEventRawValue: UInt32 = 14
@@ -35,6 +35,9 @@ final class InputHelperRuntime: @unchecked Sendable {
     private var lastTrustCheckTime: CFAbsoluteTime = 0
     private var lastPolledX: Double = .nan
     private var lastPolledY: Double = .nan
+    private var lastLeftDown: Bool = false
+    private var lastRightDown: Bool = false
+    private var lastOtherDown: Bool = false
     private var trusted: Bool = false
     private var fullscreenActive: Bool = false
     private let selfPid: Int32 = getpid()
@@ -360,10 +363,14 @@ final class InputHelperRuntime: @unchecked Sendable {
     }
 
     private func handlePollTick() {
+        var curX = lastPolledX.isNaN ? 0.0 : lastPolledX
+        var curY = lastPolledY.isNaN ? 0.0 : lastPolledY
         if let loc = CGEvent(source: nil)?.location {
             let x = Double(loc.x)
             let y = Double(loc.y)
             if x.isFinite && y.isFinite {
+                curX = x
+                curY = y
                 let changed =
                     lastPolledX.isNaN
                     || abs(x - lastPolledX) >= 0.25
@@ -375,6 +382,31 @@ final class InputHelperRuntime: @unchecked Sendable {
                 }
             }
         }
+
+        // Fallback mouse button edge detection (works even without Accessibility / CGEventTap!)
+        let mask = NSEvent.pressedMouseButtons
+        let leftDown =
+            ((mask & (1 << 0)) != 0)
+            || CGEventSource.buttonState(.combinedSessionState, button: .left)
+        let rightDown =
+            ((mask & (1 << 1)) != 0)
+            || CGEventSource.buttonState(.combinedSessionState, button: .right)
+        let otherDown =
+            ((mask & (1 << 2)) != 0)
+            || CGEventSource.buttonState(.combinedSessionState, button: .center)
+
+        if leftDown && !lastLeftDown {
+            emitDown(button: "left", x: curX, y: curY)
+        }
+        if rightDown && !lastRightDown {
+            emitDown(button: "right", x: curX, y: curY)
+        }
+        if otherDown && !lastOtherDown {
+            emitDown(button: "other", x: curX, y: curY)
+        }
+        lastLeftDown = leftDown
+        lastRightDown = rightDown
+        lastOtherDown = otherDown
 
         let now = CFAbsoluteTimeGetCurrent()
         if now - lastTrustCheckTime >= trustCheckIntervalSec {
