@@ -56,7 +56,7 @@ function drawHotspotDot(ctx: CanvasRenderingContext2D, x: number, y: number): vo
 
 function computeSpriteWindowSize(scale: number): number {
   const safeScale = Number.isFinite(scale) ? scale : 0.95;
-  return Math.min(640, Math.max(260, Math.round(safeScale * 260 + 110)));
+  return Math.min(560, Math.max(200, Math.round(safeScale * 220 + 90)));
 }
 
 function initRenderer(): void {
@@ -93,14 +93,15 @@ function initRenderer(): void {
   let lastSnapshot: ControllerSnapshot | null = null;
   let audioUnlocked = false;
   let rafId = 0;
+  let calmTimerId = 0;
   let lastFrameTime = performance.now();
-  let lastDrawTime = 0;
+  let initializedAtCursor = false;
 
   const isCompanionHidden = (): boolean =>
     settings.paused || (settings.hideInFullscreen && fullscreenActive);
 
   const reducedMotionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-  const controller: CatControllerInstance = createCatController({
+  let controller: CatControllerInstance = createCatController({
     x: desktopBounds.width * 0.5,
     y: desktopBounds.height * 0.5,
     scale: settings.scale,
@@ -120,6 +121,55 @@ function initRenderer(): void {
   };
 
   let ensureLoopRunning = () => {};
+  let unsubController: Array<() => void> = [];
+
+  const wireControllerEvents = (ctrl: CatControllerInstance) => {
+    for (const unsub of unsubController) unsub();
+    unsubController = [
+      ctrl.on('hit', ({ side }) => {
+        if (isCompanionHidden()) return;
+        ensureAudioUnlocked();
+        audio.playSwat(side === 'both');
+      }),
+      ctrl.on('meow', ({ loud }) => {
+        if (isCompanionHidden()) return;
+        ensureAudioUnlocked();
+        const { soundKind } = getCoatStyle(settings.coat);
+        audio.playCry(soundKind, loud);
+      }),
+      ctrl.on('step', ({ speed }) => {
+        if (isCompanionHidden()) return;
+        if (audioUnlocked) {
+          audio.playStep(Math.min(1, Math.max(0.15, speed / 420)));
+        }
+      }),
+      ctrl.on('state', ({ state, prev }) => {
+        if (prev === 'purr360' && state !== 'purr360') {
+          audio.stopPurr();
+        }
+        if (!audioUnlocked || isCompanionHidden()) {
+          return;
+        }
+        switch (state) {
+          case 'purr360':
+            audio.playPurr(2.4);
+            break;
+          case 'spinFall':
+            audio.playDizzy();
+            break;
+          case 'roll':
+            audio.playRoll();
+            break;
+          case 'wake':
+            audio.playWake();
+            break;
+          default:
+            break;
+        }
+      }),
+    ];
+  };
+  wireControllerEvents(controller);
 
   const resizeCanvas = () => {
     const nextW = Math.max(1, winBounds.width || window.innerWidth || 340);
@@ -174,6 +224,19 @@ function initRenderer(): void {
       };
     }
     controller.setBounds(desktopBounds.width, desktopBounds.height);
+    if (!initializedAtCursor && next.window) {
+      initializedAtCursor = true;
+      const startX = winBounds.x + winBounds.width * 0.5 - desktopBounds.x;
+      const startY = winBounds.y + winBounds.height * 0.5 - desktopBounds.y;
+      controller = createCatController({
+        x: startX,
+        y: startY,
+        scale: settings.scale,
+        reducedMotion: reducedMotionQuery?.matches ?? false,
+      });
+      controller.setBounds(desktopBounds.width, desktopBounds.height);
+      wireControllerEvents(controller);
+    }
     resizeCanvas();
     ensureLoopRunning();
   };
@@ -240,50 +303,6 @@ function initRenderer(): void {
     }
   };
 
-  const unsubController: Array<() => void> = [
-    controller.on('hit', ({ side }) => {
-      if (isCompanionHidden()) return;
-      ensureAudioUnlocked();
-      audio.playSwat(side === 'both');
-    }),
-    controller.on('meow', ({ loud }) => {
-      if (isCompanionHidden()) return;
-      ensureAudioUnlocked();
-      const { soundKind } = getCoatStyle(settings.coat);
-      audio.playCry(soundKind, loud);
-    }),
-    controller.on('step', ({ speed }) => {
-      if (isCompanionHidden()) return;
-      if (audioUnlocked) {
-        audio.playStep(Math.min(1, Math.max(0.15, speed / 420)));
-      }
-    }),
-    controller.on('state', ({ state, prev }) => {
-      if (prev === 'purr360' && state !== 'purr360') {
-        audio.stopPurr();
-      }
-      if (!audioUnlocked || isCompanionHidden()) {
-        return;
-      }
-      switch (state) {
-        case 'purr360':
-          audio.playPurr(2.4);
-          break;
-        case 'spinFall':
-          audio.playDizzy();
-          break;
-        case 'roll':
-          audio.playRoll();
-          break;
-        case 'wake':
-          audio.playWake();
-          break;
-        default:
-          break;
-      }
-    }),
-  ];
-
   const onReducedMotionChange = (event: MediaQueryListEvent) => {
     controller.setReducedMotion(event.matches);
   };
@@ -333,6 +352,7 @@ function initRenderer(): void {
 
   const renderFrame = (now: number) => {
     rafId = 0;
+    calmTimerId = 0;
     const hidden = isCompanionHidden();
 
     // Stop the animation loop completely when fully hidden (0% CPU in fullscreen or pause!)
@@ -342,27 +362,8 @@ function initRenderer(): void {
       return;
     }
 
-    // Adaptive FPS: calm resting states render smoothly at 30fps to cut CPU/GPU usage in half,
-    // while active locomotion, pounces, swats, tricks, and fades run at full 60fps.
-    const isCalm =
-      !hidden &&
-      fadeOpacity >= 0.996 &&
-      lastSnapshot !== null &&
-      lastSnapshot.speed < 4 &&
-      lastSnapshot.pose.fx.meow <= 0.01 &&
-      (lastSnapshot.state === 'idle' ||
-        lastSnapshot.state === 'sit' ||
-        lastSnapshot.state === 'sleep' ||
-        lastSnapshot.state === 'loading');
-
-    if (isCalm && now - lastDrawTime < 31) {
-      rafId = window.requestAnimationFrame(renderFrame);
-      return;
-    }
-
-    const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTime) / 1000));
+    const dt = Math.min(0.06, Math.max(0.001, (now - lastFrameTime) / 1000));
     lastFrameTime = now;
-    lastDrawTime = now;
 
     const targetOpacity = hidden ? 0 : 1;
     // Gentle ~0.35s ease-out fade when hiding for fullscreen/pause, crisp ~0.28s fade back in.
@@ -448,11 +449,45 @@ function initRenderer(): void {
     }
 
     if (!(hidden && fadeOpacity <= 0.004)) {
-      rafId = window.requestAnimationFrame(renderFrame);
+      // Adaptive scheduler: sleep uses 10fps, calm idle/sit/loading uses 16fps (releasing 60Hz DisplayLink),
+      // while movement, clicks, pounces, tricks, and fades run at crisp 60fps via rAF.
+      const isResting =
+        !hidden &&
+        fadeOpacity >= 0.996 &&
+        lastSnapshot !== null &&
+        lastSnapshot.speed < 4 &&
+        lastSnapshot.pose.fx.meow <= 0.01;
+
+      if (isResting && lastSnapshot!.state === 'sleep') {
+        calmTimerId = window.setTimeout(() => {
+          calmTimerId = 0;
+          if (rafId === 0) {
+            rafId = window.requestAnimationFrame(renderFrame);
+          }
+        }, 100);
+      } else if (
+        isResting &&
+        (lastSnapshot!.state === 'idle' ||
+          lastSnapshot!.state === 'sit' ||
+          lastSnapshot!.state === 'loading')
+      ) {
+        calmTimerId = window.setTimeout(() => {
+          calmTimerId = 0;
+          if (rafId === 0) {
+            rafId = window.requestAnimationFrame(renderFrame);
+          }
+        }, 62);
+      } else {
+        rafId = window.requestAnimationFrame(renderFrame);
+      }
     }
   };
 
   ensureLoopRunning = () => {
+    if (calmTimerId !== 0) {
+      window.clearTimeout(calmTimerId);
+      calmTimerId = 0;
+    }
     if (rafId === 0) {
       lastFrameTime = performance.now();
       rafId = window.requestAnimationFrame(renderFrame);
@@ -462,7 +497,8 @@ function initRenderer(): void {
   ensureLoopRunning();
 
   window.addEventListener('beforeunload', () => {
-    window.cancelAnimationFrame(rafId);
+    if (calmTimerId !== 0) window.clearTimeout(calmTimerId);
+    if (rafId !== 0) window.cancelAnimationFrame(rafId);
     window.removeEventListener('resize', resizeCanvas);
     reducedMotionQuery?.removeEventListener?.('change', onReducedMotionChange);
     for (const unsub of unsubBridge) unsub();

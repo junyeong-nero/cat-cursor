@@ -120,7 +120,7 @@ let fullscreenActive = false;
 
 function computeOverlayWindowSize(scale: number): number {
   const safeScale = Number.isFinite(scale) ? scale : 0.95;
-  return Math.min(640, Math.max(260, Math.round(safeScale * 260 + 110)));
+  return Math.min(560, Math.max(200, Math.round(safeScale * 220 + 90)));
 }
 
 function sdEllipse(px: number, py: number, cx: number, cy: number, rx: number, ry: number): number {
@@ -774,7 +774,7 @@ function registerIpcHandlers(): void {
         return;
       }
 
-      const winSize = Math.min(680, Math.max(240, Math.round(payload.size)));
+      const winSize = Math.min(600, Math.max(200, Math.round(payload.size)));
       const targetX = Math.round(payload.x);
       const targetY = Math.round(payload.y);
       const cur = overlayWindow.getBounds();
