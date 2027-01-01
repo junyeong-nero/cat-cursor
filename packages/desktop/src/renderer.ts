@@ -54,6 +54,11 @@ function drawHotspotDot(ctx: CanvasRenderingContext2D, x: number, y: number): vo
   ctx.restore();
 }
 
+function computeSpriteWindowSize(scale: number): number {
+  const safeScale = Number.isFinite(scale) ? scale : 0.95;
+  return Math.min(640, Math.max(260, Math.round(safeScale * 260 + 110)));
+}
+
 function initRenderer(): void {
   const canvas = document.getElementById('cat-canvas') as HTMLCanvasElement | null;
   if (!canvas) {
@@ -65,14 +70,20 @@ function initRenderer(): void {
   }
 
   let settings: DesktopSettings = { ...DEFAULT_RENDERER_SETTINGS };
-  let bounds: OverlayBounds = {
+  let desktopBounds: OverlayBounds = {
     x: 0,
     y: 0,
     width: window.innerWidth || 1280,
     height: window.innerHeight || 800,
   };
-  let canvasWidth = bounds.width;
-  let canvasHeight = bounds.height;
+  let winBounds: { x: number; y: number; width: number; height: number } = {
+    x: 0,
+    y: 0,
+    width: window.innerWidth || 340,
+    height: window.innerHeight || 340,
+  };
+  let canvasWidth = winBounds.width;
+  let canvasHeight = winBounds.height;
   let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
   let pointerLocalX: number | null = null;
@@ -81,18 +92,21 @@ function initRenderer(): void {
   let fadeOpacity = 1;
   let lastSnapshot: ControllerSnapshot | null = null;
   let audioUnlocked = false;
+  let rafId = 0;
+  let lastFrameTime = performance.now();
+  let lastDrawTime = 0;
 
   const isCompanionHidden = (): boolean =>
     settings.paused || (settings.hideInFullscreen && fullscreenActive);
 
   const reducedMotionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   const controller: CatControllerInstance = createCatController({
-    x: canvasWidth * 0.5,
-    y: canvasHeight * 0.5,
+    x: desktopBounds.width * 0.5,
+    y: desktopBounds.height * 0.5,
     scale: settings.scale,
     reducedMotion: reducedMotionQuery?.matches ?? false,
   });
-  controller.setBounds(canvasWidth, canvasHeight);
+  controller.setBounds(desktopBounds.width, desktopBounds.height);
 
   const audio: CatAudioEngine = createCatAudio();
   audio.setEnabled(settings.soundEnabled);
@@ -105,17 +119,25 @@ function initRenderer(): void {
     }
   };
 
+  let ensureLoopRunning = () => {};
+
   const resizeCanvas = () => {
-    canvasWidth = Math.max(1, window.innerWidth || bounds.width);
-    canvasHeight = Math.max(1, window.innerHeight || bounds.height);
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const nextW = Math.max(1, winBounds.width || window.innerWidth || 340);
+    const nextH = Math.max(1, winBounds.height || window.innerHeight || 340);
+    const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+    const targetPixW = Math.round(nextW * nextDpr);
+    const targetPixH = Math.round(nextH * nextDpr);
 
-    canvas.width = Math.round(canvasWidth * dpr);
-    canvas.height = Math.round(canvasHeight * dpr);
-    canvas.style.width = `${canvasWidth}px`;
-    canvas.style.height = `${canvasHeight}px`;
+    canvasWidth = nextW;
+    canvasHeight = nextH;
+    dpr = nextDpr;
 
-    controller.setBounds(canvasWidth, canvasHeight);
+    if (canvas.width !== targetPixW || canvas.height !== targetPixH) {
+      canvas.width = targetPixW;
+      canvas.height = targetPixH;
+      canvas.style.width = `${canvasWidth}px`;
+      canvas.style.height = `${canvasHeight}px`;
+    }
   };
 
   const applySettings = (next: DesktopSettings) => {
@@ -126,16 +148,39 @@ function initRenderer(): void {
     if (!settings.soundEnabled || isCompanionHidden()) {
       audio.stopPurr();
     }
+    ensureLoopRunning();
   };
 
   const applyBounds = (next: OverlayBounds) => {
-    bounds = { ...next };
+    desktopBounds = {
+      x: next.x,
+      y: next.y,
+      width: Math.max(1, next.width),
+      height: Math.max(1, next.height),
+    };
+    if (next.window) {
+      winBounds = {
+        x: next.window.x,
+        y: next.window.y,
+        width: Math.max(1, next.window.width),
+        height: Math.max(1, next.window.height),
+      };
+    } else {
+      winBounds = {
+        x: desktopBounds.x,
+        y: desktopBounds.y,
+        width: window.innerWidth || desktopBounds.width,
+        height: window.innerHeight || desktopBounds.height,
+      };
+    }
+    controller.setBounds(desktopBounds.width, desktopBounds.height);
     resizeCanvas();
+    ensureLoopRunning();
   };
 
   const toLocalCoords = (globalX: number, globalY: number): { x: number; y: number } => ({
-    x: globalX - bounds.x,
-    y: globalY - bounds.y,
+    x: globalX - desktopBounds.x,
+    y: globalY - desktopBounds.y,
   });
 
   const handleNativeInput = (event: NativeInputEvent) => {
@@ -144,6 +189,7 @@ function initRenderer(): void {
       if (isCompanionHidden()) {
         audio.stopPurr();
       }
+      ensureLoopRunning();
       return;
     }
 
@@ -151,6 +197,7 @@ function initRenderer(): void {
       return;
     }
 
+    ensureLoopRunning();
     const now = performance.now();
 
     switch (event.type) {
@@ -253,6 +300,7 @@ function initRenderer(): void {
       bridge.onBounds(applyBounds),
       bridge.onTrick((clip: ClipName) => {
         ensureAudioUnlocked();
+        ensureLoopRunning();
         if (clip === 'meow') {
           controller.meow(0.95);
         } else {
@@ -261,6 +309,7 @@ function initRenderer(): void {
       }),
       bridge.onMeow((loudness?: number) => {
         ensureAudioUnlocked();
+        ensureLoopRunning();
         controller.meow(loudness ?? 0.9);
       }),
     );
@@ -270,6 +319,7 @@ function initRenderer(): void {
         applyBounds(initialBounds);
         applySettings(initialSettings);
         fadeOpacity = isCompanionHidden() ? 0 : 1;
+        ensureLoopRunning();
       })
       .catch(() => {
         // Fallback to defaults if IPC is unavailable.
@@ -281,14 +331,39 @@ function initRenderer(): void {
 
   resizeCanvas();
 
-  let rafId = 0;
-  let lastFrameTime = performance.now();
-
   const renderFrame = (now: number) => {
+    rafId = 0;
+    const hidden = isCompanionHidden();
+
+    // Stop the animation loop completely when fully hidden (0% CPU in fullscreen or pause!)
+    if (hidden && fadeOpacity <= 0.004) {
+      fadeOpacity = 0;
+      canvas.style.opacity = '0';
+      return;
+    }
+
+    // Adaptive FPS: calm resting states render smoothly at 30fps to cut CPU/GPU usage in half,
+    // while active locomotion, pounces, swats, tricks, and fades run at full 60fps.
+    const isCalm =
+      !hidden &&
+      fadeOpacity >= 0.996 &&
+      lastSnapshot !== null &&
+      lastSnapshot.speed < 4 &&
+      lastSnapshot.pose.fx.meow <= 0.01 &&
+      (lastSnapshot.state === 'idle' ||
+        lastSnapshot.state === 'sit' ||
+        lastSnapshot.state === 'sleep' ||
+        lastSnapshot.state === 'loading');
+
+    if (isCalm && now - lastDrawTime < 31) {
+      rafId = window.requestAnimationFrame(renderFrame);
+      return;
+    }
+
     const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTime) / 1000));
     lastFrameTime = now;
+    lastDrawTime = now;
 
-    const hidden = isCompanionHidden();
     const targetOpacity = hidden ? 0 : 1;
     // Gentle ~0.35s ease-out fade when hiding for fullscreen/pause, crisp ~0.28s fade back in.
     const fadeSpeed = hidden ? 6.5 : 8.5;
@@ -297,9 +372,6 @@ function initRenderer(): void {
     if (Math.abs(targetOpacity - fadeOpacity) < 0.004) {
       fadeOpacity = targetOpacity;
     }
-
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, canvasWidth, canvasHeight);
 
     if (!hidden || lastSnapshot === null) {
       lastSnapshot = controller.update(dt, now);
@@ -310,13 +382,49 @@ function initRenderer(): void {
       const vanishScale = 0.92 + 0.08 * eased;
       const vanishDropY = (1 - eased) * 7;
 
+      const catGlobalX = desktopBounds.x + lastSnapshot.x;
+      const catGlobalY = desktopBounds.y + lastSnapshot.y;
+
+      // Dynamically recenter the compact floating sprite window only when the companion
+      // nears the window edge or scale changes significantly (zero jitter via sync IPC).
+      if (bridge?.recenterOverlay) {
+        const desiredSize = computeSpriteWindowSize(settings.scale);
+        const pad = Math.round(winBounds.width * 0.28);
+        const relX = catGlobalX - winBounds.x;
+        const relY = catGlobalY - winBounds.y;
+        const needsResize = Math.abs(desiredSize - winBounds.width) >= 32;
+        const needsMove =
+          relX < pad ||
+          relX > winBounds.width - pad ||
+          relY < pad ||
+          relY > winBounds.height - pad;
+
+        if (needsMove || needsResize) {
+          const updated = bridge.recenterOverlay(
+            catGlobalX - desiredSize * 0.5,
+            catGlobalY - desiredSize * 0.5,
+            desiredSize,
+          );
+          if (updated) {
+            winBounds = updated;
+            resizeCanvas();
+          }
+        }
+      }
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, canvasWidth, canvasHeight);
+
       // Composite fade on the canvas element itself so drawCat's internal globalAlpha layers
       // (eyes, rim light, muzzle, Ghost transparency) fade uniformly without popping.
       canvas.style.opacity = eased.toFixed(4);
 
+      const drawX = catGlobalX - winBounds.x;
+      const drawY = catGlobalY - winBounds.y + vanishDropY;
+
       drawCat(ctx, lastSnapshot.pose, {
-        x: lastSnapshot.x,
-        y: lastSnapshot.y + vanishDropY,
+        x: drawX,
+        y: drawY,
         scale: lastSnapshot.scale * vanishScale,
         coat: settings.coat,
         accessory: settings.accessory,
@@ -329,18 +437,29 @@ function initRenderer(): void {
       });
 
       if (settings.showHotspotDot) {
-        const dotX = pointerLocalX ?? lastSnapshot.hotspot.x;
-        const dotY = pointerLocalY ?? lastSnapshot.hotspot.y;
-        drawHotspotDot(ctx, dotX, dotY);
+        const dotGlobalX = desktopBounds.x + (pointerLocalX ?? lastSnapshot.hotspot.x);
+        const dotGlobalY = desktopBounds.y + (pointerLocalY ?? lastSnapshot.hotspot.y);
+        drawHotspotDot(ctx, dotGlobalX - winBounds.x, dotGlobalY - winBounds.y);
       }
     } else {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, canvasWidth, canvasHeight);
       canvas.style.opacity = '0';
     }
 
-    rafId = window.requestAnimationFrame(renderFrame);
+    if (!(hidden && fadeOpacity <= 0.004)) {
+      rafId = window.requestAnimationFrame(renderFrame);
+    }
   };
 
-  rafId = window.requestAnimationFrame(renderFrame);
+  ensureLoopRunning = () => {
+    if (rafId === 0) {
+      lastFrameTime = performance.now();
+      rafId = window.requestAnimationFrame(renderFrame);
+    }
+  };
+
+  ensureLoopRunning();
 
   window.addEventListener('beforeunload', () => {
     window.cancelAnimationFrame(rafId);

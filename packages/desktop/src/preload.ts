@@ -20,6 +20,7 @@ const IPC_CHANNELS = {
   UPDATE_SETTINGS: 'cat-desktop:update-settings',
   TRIGGER_TRICK: 'cat-desktop:trigger-trick',
   CLOSE_SIZE_POPUP: 'cat-desktop:close-size-popup',
+  RECENTER_OVERLAY: 'cat-desktop:recenter-overlay',
 } as const;
 
 function subscribe<T>(channel: string, listener: (payload: T) => void): () => void {
@@ -53,6 +54,13 @@ const bridge: CatDesktopBridge = {
   closeSizePopup: () => {
     ipcRenderer.send(IPC_CHANNELS.CLOSE_SIZE_POPUP);
   },
+  recenterOverlay: (x, y, size) =>
+    ipcRenderer.sendSync(IPC_CHANNELS.RECENTER_OVERLAY, { x, y, size }) as {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    } | null,
 };
 
 contextBridge.exposeInMainWorld('catDesktop', bridge);

@@ -109,8 +109,19 @@ let tray: Tray | null = null;
 let tracker: GlobalInputTracker | null = null;
 let settings: DesktopSettings;
 let currentBounds: OverlayBounds = { x: 0, y: 0, width: 1280, height: 800 };
+let currentWindowBounds: { x: number; y: number; width: number; height: number } = {
+  x: 0,
+  y: 0,
+  width: 340,
+  height: 340,
+};
 let accessibilityTrusted = process.platform !== 'darwin';
 let fullscreenActive = false;
+
+function computeOverlayWindowSize(scale: number): number {
+  const safeScale = Number.isFinite(scale) ? scale : 0.95;
+  return Math.min(640, Math.max(260, Math.round(safeScale * 260 + 110)));
+}
 
 function sdEllipse(px: number, py: number, cx: number, cy: number, rx: number, ry: number): number {
   const dx = (px - cx) / rx;
@@ -327,21 +338,25 @@ function readWindowContentBounds(win: BrowserWindow): OverlayBounds {
   };
 }
 
+function buildCombinedBounds(): OverlayBounds {
+  return {
+    ...currentBounds,
+    window: { ...currentWindowBounds },
+  };
+}
+
 function syncContentBoundsForWindow(win: BrowserWindow | null): void {
   if (!win || win.isDestroyed()) {
     return;
   }
-  currentBounds = readWindowContentBounds(win);
-  win.webContents.send(IPC_CHANNELS.BOUNDS, currentBounds);
+  currentWindowBounds = readWindowContentBounds(win);
+  win.webContents.send(IPC_CHANNELS.BOUNDS, buildCombinedBounds());
 }
 
 function syncOverlayBounds(): void {
-  const virtualBounds = getVirtualDesktopBounds();
+  currentBounds = getVirtualDesktopBounds();
   if (overlayWindow && !overlayWindow.isDestroyed()) {
-    overlayWindow.setBounds(virtualBounds);
     syncContentBoundsForWindow(overlayWindow);
-  } else {
-    currentBounds = virtualBounds;
   }
 }
 
@@ -395,12 +410,16 @@ function cycleCoat(): void {
 
 function createOverlayWindow(): BrowserWindow {
   currentBounds = getVirtualDesktopBounds();
+  const winSize = computeOverlayWindowSize(settings.scale);
+  const cursor = screen.getCursorScreenPoint();
+  const initX = Math.round(cursor.x - winSize / 2);
+  const initY = Math.round(cursor.y - winSize / 2);
 
   const win = new BrowserWindow({
-    x: currentBounds.x,
-    y: currentBounds.y,
-    width: currentBounds.width,
-    height: currentBounds.height,
+    x: initX,
+    y: initY,
+    width: winSize,
+    height: winSize,
     transparent: true,
     frame: false,
     hasShadow: false,
@@ -430,16 +449,12 @@ function createOverlayWindow(): BrowserWindow {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
 
-  const syncContentBounds = () => {
-    syncContentBoundsForWindow(win);
-  };
-
-  currentBounds = readWindowContentBounds(win);
-  win.on('move', syncContentBounds);
-  win.on('resize', syncContentBounds);
+  currentWindowBounds = readWindowContentBounds(win);
 
   win.webContents.on('did-finish-load', () => {
-    syncContentBounds();
+    currentBounds = getVirtualDesktopBounds();
+    currentWindowBounds = readWindowContentBounds(win);
+    win.webContents.send(IPC_CHANNELS.BOUNDS, buildCombinedBounds());
     win.webContents.send(IPC_CHANNELS.SETTINGS, settings);
     win.webContents.send(IPC_CHANNELS.INPUT, {
       type: 'fullscreen',
@@ -483,16 +498,22 @@ function positionSizePopup(win: BrowserWindow): void {
   win.setBounds({ x: clampedX, y: clampedY, width: popupW, height: popupH });
 }
 
+function closeSizePopupWindow(): void {
+  if (!sizePopupWindow || sizePopupWindow.isDestroyed()) {
+    sizePopupWindow = null;
+    return;
+  }
+  const popup = sizePopupWindow;
+  sizePopupWindow = null;
+  settings = saveSettings(settings);
+  rebuildTrayMenu();
+  // Destroy instead of hiding so the studio renderer process (~40MB RAM) is immediately freed.
+  popup.destroy();
+}
+
 function openSizePopup(): void {
   if (sizePopupWindow && !sizePopupWindow.isDestroyed()) {
-    if (sizePopupWindow.isVisible()) {
-      sizePopupWindow.hide();
-      return;
-    }
-    positionSizePopup(sizePopupWindow);
-    sendToSizePopup(IPC_CHANNELS.SETTINGS, settings);
-    sizePopupWindow.show();
-    sizePopupWindow.focus();
+    closeSizePopupWindow();
     return;
   }
 
@@ -524,10 +545,12 @@ function openSizePopup(): void {
   popup.webContents.on('will-navigate', (e) => e.preventDefault());
 
   popup.on('blur', () => {
-    if (!popup.isDestroyed()) {
-      settings = saveSettings(settings);
-      rebuildTrayMenu();
-      popup.hide();
+    closeSizePopupWindow();
+  });
+
+  popup.on('closed', () => {
+    if (sizePopupWindow === popup) {
+      sizePopupWindow = null;
     }
   });
 
@@ -727,11 +750,46 @@ function registerGlobalShortcuts(): void {
 function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.GET_SETTINGS, () => settings);
   ipcMain.handle(IPC_CHANNELS.GET_BOUNDS, () => {
+    currentBounds = getVirtualDesktopBounds();
     if (overlayWindow && !overlayWindow.isDestroyed()) {
-      currentBounds = readWindowContentBounds(overlayWindow);
+      currentWindowBounds = readWindowContentBounds(overlayWindow);
     }
-    return currentBounds;
+    return buildCombinedBounds();
   });
+  ipcMain.on(
+    IPC_CHANNELS.RECENTER_OVERLAY,
+    (event, payload: { x?: number; y?: number; size?: number }) => {
+      if (
+        !overlayWindow ||
+        overlayWindow.isDestroyed() ||
+        !payload ||
+        typeof payload.x !== 'number' ||
+        typeof payload.y !== 'number' ||
+        typeof payload.size !== 'number' ||
+        !Number.isFinite(payload.x) ||
+        !Number.isFinite(payload.y) ||
+        !Number.isFinite(payload.size)
+      ) {
+        event.returnValue = currentWindowBounds;
+        return;
+      }
+
+      const winSize = Math.min(680, Math.max(240, Math.round(payload.size)));
+      const targetX = Math.round(payload.x);
+      const targetY = Math.round(payload.y);
+      const cur = overlayWindow.getBounds();
+
+      // Prefer setPosition when dimensions match to avoid GPU IOSurface reallocation.
+      if (cur.width !== winSize || cur.height !== winSize) {
+        overlayWindow.setBounds({ x: targetX, y: targetY, width: winSize, height: winSize });
+      } else if (cur.x !== targetX || cur.y !== targetY) {
+        overlayWindow.setPosition(targetX, targetY);
+      }
+
+      currentWindowBounds = readWindowContentBounds(overlayWindow);
+      event.returnValue = currentWindowBounds;
+    },
+  );
   ipcMain.on(IPC_CHANNELS.SET_SCALE, (_event, payload: { scale?: number; commit?: boolean }) => {
     if (!payload || typeof payload.scale !== 'number' || !Number.isFinite(payload.scale)) {
       return;
@@ -772,11 +830,7 @@ function registerIpcHandlers(): void {
     }
   });
   ipcMain.on(IPC_CHANNELS.CLOSE_SIZE_POPUP, () => {
-    if (sizePopupWindow && !sizePopupWindow.isDestroyed()) {
-      settings = saveSettings(settings);
-      rebuildTrayMenu();
-      sizePopupWindow.hide();
-    }
+    closeSizePopupWindow();
   });
 }
 
@@ -810,6 +864,9 @@ if (!gotSingleInstanceLock) {
   });
 
   app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+  app.commandLine.appendSwitch('js-flags', '--max-old-space-size=64');
+  app.commandLine.appendSwitch('disable-http-cache');
+  app.commandLine.appendSwitch('disable-background-networking');
 
   app.whenReady().then(() => {
     if (process.platform === 'darwin') {

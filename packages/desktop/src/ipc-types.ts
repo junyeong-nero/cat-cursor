@@ -61,6 +61,13 @@ export interface OverlayBounds {
   y: number;
   width: number;
   height: number;
+  /** Actual floating sprite overlay window bounds in global screen coordinates (optional). */
+  window?: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
 }
 
 export type MouseButton = 'left' | 'right' | 'other';
@@ -119,6 +126,7 @@ export const IPC_CHANNELS = {
   UPDATE_SETTINGS: 'cat-desktop:update-settings',
   TRIGGER_TRICK: 'cat-desktop:trigger-trick',
   CLOSE_SIZE_POPUP: 'cat-desktop:close-size-popup',
+  RECENTER_OVERLAY: 'cat-desktop:recenter-overlay',
 } as const;
 
 export interface CatDesktopBridge {
@@ -134,6 +142,12 @@ export interface CatDesktopBridge {
   updateSettings: (patch: Partial<DesktopSettings>, commit?: boolean) => void;
   triggerTrick: (clip: ClipName) => void;
   closeSizePopup: () => void;
+  recenterOverlay?: (x: number, y: number, size: number) => {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null;
 }
 
 declare global {
