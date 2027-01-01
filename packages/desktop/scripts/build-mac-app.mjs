@@ -25,7 +25,7 @@ const shouldInstall = process.argv.includes('--install');
 const releaseDir = path.join(desktopRoot, 'release');
 const appBundlePath = path.join(releaseDir, `${APP_NAME}.app`);
 
-function findElectronApp(): string {
+function findElectronApp() {
   const electronBinary = require('electron');
   // .../Electron.app/Contents/MacOS/Electron -> .../Electron.app
   const appPath = path.resolve(electronBinary, '..', '..', '..');
@@ -35,7 +35,7 @@ function findElectronApp(): string {
   return appPath;
 }
 
-function generateCatIconIcns(outIcnsPath: string): void {
+function generateCatIconIcns(outIcnsPath) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cat-cursor-icon-'));
   const iconsetDir = path.join(tmpDir, 'AppIcon.iconset');
   fs.mkdirSync(iconsetDir, { recursive: true });
@@ -184,7 +184,7 @@ try data.write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }
 
-function setPlistKey(plistPath: string, key: string, type: string, value: string): void {
+function setPlistKey(plistPath, key, type, value) {
   try {
     execFileSync('/usr/libexec/PlistBuddy', ['-c', `Set :${key} ${value}`, plistPath], {
       stdio: 'ignore',
@@ -196,7 +196,7 @@ function setPlistKey(plistPath: string, key: string, type: string, value: string
   }
 }
 
-function buildMacApp(): void {
+function buildMacApp() {
   const electronApp = findElectronApp();
   console.log(`[build-mac-app] Base Electron.app: ${electronApp}`);
 
@@ -230,7 +230,7 @@ function buildMacApp(): void {
   const appDir = path.join(resourcesDir, 'app');
   fs.mkdirSync(appDir, { recursive: true });
 
-  const copyDir = (srcRel: string, dstRel: string) => {
+  const copyDir = (srcRel, dstRel) => {
     const src = path.join(desktopRoot, srcRel);
     const dst = path.join(appDir, dstRel);
     if (!fs.existsSync(src)) {
