@@ -29,13 +29,19 @@ export const CONTROLLER_TUNING = {
   backingThreshold: 14,
   backingSpeed: 115,
   dashDistance: 170,
-  dashMaxSpeed: 1950,
-  maxFollowSpeed: 880,
-  followStiffness: 22.0,
-  dashStiffness: 34.0,
-  tow: 0.012,
-  towMax: 68,
+  dashMaxSpeed: 1650,
+  maxFollowSpeed: 840,
+  followStiffness: 20.0,
+  dashStiffness: 30.0,
+  tow: 0.014,
+  towMax: 44,
   backLag: 0.034,
+  pounceMinDistPx: 75,
+  pounceMaxDistPx: 360,
+  pounceTriggerDistPx: 235,
+  pounceMinDuration: 0.2,
+  pounceMaxDuration: 0.3,
+  swatNearMaxSpeed: 540,
   walkEnterSpeed: 14,
   walkExitSpeed: 6,
   runEnterSpeed: 155,
@@ -452,7 +458,7 @@ export function createCatController(
   let loading = false;
   let wakeFast = false;
 
-  // Swat & chaining state
+  // Swat, pounce leap & chaining state
   let activeSwatSide: PawSide | null = null;
   let swatHitEmitted = false;
   let swatTargetWx = catWx;
@@ -461,6 +467,144 @@ export function createCatController(
   let swatTargetScreenY = initScreenY;
   let swatAimYaw = heading;
   let queuedSwat: { side: PawSide; x: number; y: number } | null = null;
+
+  // Parabolic pounce-to-swat state (replaces jarring teleportation on mid/far clicks)
+  let pounceActive = false;
+  let pounceElapsed = 0;
+  let pounceDuration = 0.24;
+  let pounceFromWx = catWx;
+  let pounceFromWz = catWz;
+  let pounceToWx = catWx;
+  let pounceToWz = catWz;
+  let pounceArcHeight = 24;
+  let pendingPounce: { side: PawSide; x: number; y: number; createdAtMs: number } | null = null;
+
+  /**
+   * Builds a lively anticipation crouch -> parabolic airborne leap -> paw-extended dive pose
+   * for mid/far clicks so the companion leaps cleanly to the click spot instead of teleporting.
+   */
+  function buildPouncePose(
+    side: PawSide,
+    u: number,
+    arcHeight: number,
+    clip: ClipName,
+    aimHeading: number
+  ): CatPoseData {
+    const t = clamp(u, 0, 1);
+    const pose = createRestPose();
+    const crouchEnd = 0.22;
+
+    if (t < crouchEnd) {
+      const c = smoothstep(0, 1, t / crouchEnd);
+      pose.root.y = 0;
+      pose.root.pitch = 0.14 * c;
+      pose.root.squash = 0.16 * c;
+      pose.pelvis.y -= 4.8 * c;
+      pose.chest.y -= 6.2 * c;
+      pose.head.y -= 5.4 * c;
+      pose.head.pitch -= 0.16 * c;
+      pose.earL.pitch = -0.22 * c;
+      pose.earR.pitch = -0.22 * c;
+      pose.legFL.z -= 3.2 * c;
+      pose.legFR.z -= 3.2 * c;
+      pose.legFL.curl = 0.42 * c;
+      pose.legFR.curl = 0.42 * c;
+      pose.legBL.z += 3.2 * c;
+      pose.legBR.z += 3.2 * c;
+      pose.legBL.curl = 0.52 * c;
+      pose.legBR.curl = 0.52 * c;
+      pose.tail.lift = -0.14 * c;
+      pose.tail.wave = 0.35 * c;
+      pose.tail.phase = t * TAU * 4;
+      pose.eyes.open = 1.16;
+      pose.eyes.derp = 0.22 * c;
+      pose.fx.blush = 0.32 * c;
+      return pose;
+    }
+
+    const airU = (t - crouchEnd) / (1 - crouchEnd);
+    const arc = Math.sin(airU * Math.PI);
+    const reachPhase = smoothstep(0.18, 0.92, airU);
+
+    pose.root.y = arc * arcHeight;
+    pose.root.pitch = lerp(-0.34, 0.22, smoothstep(0.04, 0.92, airU));
+    pose.root.squash = -0.15 * arc + 0.11 * smoothstep(0.84, 1.0, airU);
+    pose.chest.y += 2.4 * arc;
+    pose.head.pitch = lerp(-0.2, 0.15, airU);
+    pose.earL.pitch = -0.34 * arc;
+    pose.earR.pitch = -0.34 * arc;
+    pose.earL.splay = 0.22 * arc;
+    pose.earR.splay = 0.22 * arc;
+
+    // Extend the striking paw(s) toward the landing click point while trailing hind legs gracefully
+    if (side === 'left' || side === 'both') {
+      pose.legFL.z += 19 * reachPhase;
+      pose.legFL.y += 10.5 * arc + 1.8 * reachPhase;
+      pose.legFL.x += (side === 'left' ? 3.0 : 0.8) * reachPhase;
+      pose.legFL.curl = 0.18 * (1 - reachPhase);
+    } else {
+      pose.legFL.y += 7.5 * arc;
+      pose.legFL.z -= 4.5 * arc;
+      pose.legFL.curl = 0.65 * arc;
+    }
+
+    if (side === 'right' || side === 'both') {
+      pose.legFR.z += 19 * reachPhase;
+      pose.legFR.y += 10.5 * arc + 1.8 * reachPhase;
+      pose.legFR.x -= (side === 'right' ? 3.0 : 0.8) * reachPhase;
+      pose.legFR.curl = 0.18 * (1 - reachPhase);
+    } else {
+      pose.legFR.y += 7.5 * arc;
+      pose.legFR.z -= 4.5 * arc;
+      pose.legFR.curl = 0.65 * arc;
+    }
+
+    pose.legBL.z -= 13.5 * arc;
+    pose.legBR.z -= 13.5 * arc;
+    pose.legBL.y += 9.5 * arc;
+    pose.legBR.y += 9.5 * arc;
+    pose.legBL.curl = 0.28 * (1 - arc);
+    pose.legBR.curl = 0.28 * (1 - arc);
+
+    pose.tail.lift = 0.28 * arc;
+    pose.tail.curlUp = 0.18 * arc;
+    pose.eyes.open = 1.2;
+    pose.eyes.derp = 0.34;
+    pose.mouth.open = 0.22 * arc;
+    pose.mouth.blep = 0.38 * arc;
+    pose.fx.blush = 0.48;
+    pose.shadow.scale = 1 - 0.38 * arc;
+    pose.shadow.alpha = 1 - 0.42 * arc;
+
+    // Smoothly blend the final 16% of landing directly into the swat impact pose (zero pop!)
+    const hitBlend = smoothstep(0.84, 1.0, airU);
+    if (hitBlend > 0.001) {
+      const def = CLIPS[clip];
+      const hitPose = def.pose(def.hitAt ?? 0.34, aimHeading);
+      return lerpPose(pose, hitPose, hitBlend);
+    }
+    return pose;
+  }
+
+  function clampWorldToBounds(wx: number, wz: number): { x: number; z: number } {
+    if (!bounds) return { x: wx, z: wz };
+    const margin = CONTROLLER_TUNING.boundsMargin;
+    const scr = worldToScreen(wx, wz);
+    const cx = clamp(scr.x, margin, Math.max(margin, bounds.width - margin));
+    const cy = clamp(scr.y, margin, Math.max(margin, bounds.height - margin));
+    return screenToWorld(cx, cy);
+  }
+
+  function computeSwatIdealRoot(
+    clip: ClipName,
+    sx: number,
+    sy: number,
+    aimYaw: number
+  ): { x: number; z: number } {
+    const pawScreenOff = computeSwatPawScreenOffset(clip, aimYaw);
+    const raw = screenToWorld(sx - pawScreenOff.x * scale, sy - pawScreenOff.y * scale);
+    return clampWorldToBounds(raw.x, raw.z);
+  }
 
   /**
    * Computes the exact projected screen-space offset (at scale = 1) from root (0,0,0)
@@ -627,6 +771,7 @@ export function createCatController(
     if (!isSwatState(next)) {
       activeSwatSide = null;
       swatHitEmitted = false;
+      pounceActive = false;
     }
     if (next !== 'wake') {
       wakeFast = false;
@@ -658,13 +803,36 @@ export function createCatController(
     gripActive = false;
     gripUntilMs = null;
 
+    const idealRoot = computeSwatIdealRoot(clip, sx, sy, swatAimYaw);
+    const curScreen = worldToScreen(catWx, catWz);
+    const idealScreen = worldToScreen(idealRoot.x, idealRoot.z);
+    const errScreenDist = Math.hypot(idealScreen.x - curScreen.x, idealScreen.y - curScreen.y);
+
+    if (!reducedMotion && errScreenDist > CONTROLLER_TUNING.pounceMinDistPx) {
+      // Mid-range click: lively crouch -> parabolic pounce leap -> exact impact swat!
+      pounceActive = true;
+      pounceElapsed = 0;
+      pounceDuration = clamp(
+        0.16 + errScreenDist / 1600,
+        CONTROLLER_TUNING.pounceMinDuration,
+        CONTROLLER_TUNING.pounceMaxDuration
+      );
+      pounceFromWx = catWx;
+      pounceFromWz = catWz;
+      pounceToWx = idealRoot.x;
+      pounceToWz = idealRoot.z;
+      pounceArcHeight = clamp((errScreenDist / Math.max(0.35, scale)) * 0.22, 18, 46);
+    } else {
+      pounceActive = false;
+    }
+
     const prev = state;
     crossfadeFromPose = clonePose(lastLocalPose);
     crossfadeElapsed = 0;
     crossfadeDuration = CONTROLLER_TUNING.crossfadeFast;
     state = clip;
     clipTime = 0;
-    pulseJellySquash(1.4);
+    pulseJellySquash(pounceActive ? 1.0 : 1.4);
     emit('state', { state: clip, prev });
   }
 
@@ -736,6 +904,7 @@ export function createCatController(
   }
 
   function press(side: PawSide, x?: number, y?: number, timestampMs?: number): void {
+    const ts = timestampMs ?? nowMsFallback();
     const sx = x ?? targetScreenX;
     const sy = y ?? targetScreenY;
     if (x !== undefined && y !== undefined) {
@@ -745,7 +914,7 @@ export function createCatController(
       targetWx = w.x;
       targetWz = w.z;
       pointerPresent = true;
-      lastPointerMoveMs = timestampMs ?? nowMsFallback();
+      lastPointerMoveMs = ts;
     }
 
     if (isSwatState(state)) {
@@ -755,6 +924,35 @@ export function createCatController(
     }
 
     queuedSwat = null;
+
+    // Check screen distance to ideal strike spot:
+    // - Near (<= 75px): instant nimble 1-step swat
+    // - Mid (75..360px): immediate parabolic pounce leap into impact swat
+    // - Far (> 360px): brisk run approach, then parabolic pounce leap into impact swat (zero teleport!)
+    const clip: ClipName =
+      side === 'left' ? 'pawLeft' : side === 'right' ? 'pawRight' : 'pawBoth';
+    const w = screenToWorld(sx, sy);
+    const toClickX = w.x - catWx;
+    const toClickZ = w.z - catWz;
+    const aimYaw = Math.hypot(toClickX, toClickZ) > 4 ? Math.atan2(toClickX, toClickZ) : heading;
+    const idealRoot = computeSwatIdealRoot(clip, sx, sy, aimYaw);
+    const curScreen = worldToScreen(catWx, catWz);
+    const idealScreen = worldToScreen(idealRoot.x, idealRoot.z);
+    const errScreenDist = Math.hypot(idealScreen.x - curScreen.x, idealScreen.y - curScreen.y);
+
+    if (!reducedMotion && errScreenDist > CONTROLLER_TUNING.pounceMaxDistPx) {
+      pendingPounce = { side, x: sx, y: sy, createdAtMs: ts };
+      idleTimer = 0;
+      rollVelocity = 0;
+      gripActive = false;
+      gripUntilMs = null;
+      if (state === 'sleep' || state === 'lieDown' || state === 'sit' || state === 'wake') {
+        transitionTo('idle', 0.06);
+      }
+      return;
+    }
+
+    pendingPounce = null;
     startSwat(side, sx, sy);
   }
 
@@ -875,6 +1073,8 @@ export function createCatController(
     const nextTargetW = screenToWorld(targetScreenX, targetScreenY);
     targetWx = nextTargetW.x;
     targetWz = nextTargetW.z;
+    pounceActive = false;
+    pendingPounce = null;
     syncFootLocksToCurrent();
   }
 
@@ -928,45 +1128,110 @@ export function createCatController(
 
     const invScale = clamp(1 / scale, 0.75, 4.0);
 
+    // Handle far-click run-up -> pounce transition (zero teleport!)
+    if (pendingPounce && !isSwatState(state)) {
+      const elapsedMs = ts - pendingPounce.createdAtMs;
+      const pointerDrift = Math.hypot(
+        targetScreenX - pendingPounce.x,
+        targetScreenY - pendingPounce.y
+      );
+      if (elapsedMs > 1200 || pointerDrift > 220 || gripActive || loading) {
+        pendingPounce = null;
+      } else {
+        const clip: ClipName =
+          pendingPounce.side === 'left'
+            ? 'pawLeft'
+            : pendingPounce.side === 'right'
+              ? 'pawRight'
+              : 'pawBoth';
+        const pw = screenToWorld(pendingPounce.x, pendingPounce.y);
+        const toX = pw.x - catWx;
+        const toZ = pw.z - catWz;
+        const aimYaw = Math.hypot(toX, toZ) > 4 ? Math.atan2(toX, toZ) : heading;
+        const idealRoot = computeSwatIdealRoot(clip, pendingPounce.x, pendingPounce.y, aimYaw);
+        const curScr = worldToScreen(catWx, catWz);
+        const idealScr = worldToScreen(idealRoot.x, idealRoot.z);
+        const errScr = Math.hypot(idealScr.x - curScr.x, idealScr.y - curScr.y);
+
+        if (errScr <= CONTROLLER_TUNING.pounceTriggerDistPx || elapsedMs > 850) {
+          const pp = pendingPounce;
+          pendingPounce = null;
+          startSwat(pp.side, pp.x, pp.y);
+        }
+      }
+    }
+
     if (isSwatState(state) && activeSwatSide) {
-      // Position cat cleanly so the actual 3D-projected striking paw lands directly on the click point
       const clipDef = CLIPS[state];
-      const hitAt = clipDef.hitAt ?? 0.34;
-      const curPhase = clamp(clipTime / clipDef.duration, 0, 1);
 
       const yawStep = stepCriticallyDampedAngle(
         heading,
         yawVel,
         swatAimYaw,
-        CONTROLLER_TUNING.yawStiffness * 3.0,
+        CONTROLLER_TUNING.yawStiffness * 2.6,
         dt,
         lastTurnSign,
         CONTROLLER_TUNING.yawHysteresisRad,
-        CONTROLLER_TUNING.turnMax * 2.8
+        CONTROLLER_TUNING.turnMax * 2.4
       );
       heading = yawStep.angle;
       yawVel = yawStep.velocity;
       lastTurnSign = yawStep.turnSign;
 
-      // Exact root world position so the 3D-projected striking paw tip hits (swatTargetScreenX, swatTargetScreenY)
-      const pawScreenOff = computeSwatPawScreenOffset(state, heading);
-      const idealRootW = screenToWorld(
-        swatTargetScreenX - pawScreenOff.x * scale,
-        swatTargetScreenY - pawScreenOff.y * scale
-      );
-      const errX = idealRootW.x - catWx;
-      const errZ = idealRootW.z - catWz;
-      const errDist = Math.hypot(errX, errZ);
+      if (pounceActive) {
+        // Smooth parabolic pounce leap (crouch anticipation -> airborne flight -> exact landing)
+        pounceElapsed += dt;
+        const u = clamp(pounceElapsed / pounceDuration, 0, 1);
+        const crouchEnd = 0.22;
+        const prevX = catWx;
+        const prevZ = catWz;
 
-      if (errDist > 0.35) {
-        const remainingToHit = Math.max(dt, (hitAt - curPhase) * clipDef.duration);
-        if (curPhase < hitAt) {
-          // Adaptive lunge: guarantees arrival at idealRoot BEFORE impact regardless of cursor jump distance or scale
-          const timeBudget = Math.max(dt, remainingToHit * 0.65);
-          const pull = 1 - Math.exp(-32 * dt);
-          const desiredStep = Math.max(errDist * pull, errDist * Math.min(1, dt / timeBudget));
-          const maxStep = Math.max(1650 * invScale * dt, desiredStep);
-          const stepLen = Math.min(errDist, maxStep);
+        if (u < crouchEnd) {
+          // Subtle coil-back anticipation during crouch
+          const coil = smoothstep(0, 1, u / crouchEnd);
+          const back = localToWorldXZ(0, -2.5 * coil, swatAimYaw);
+          catWx = pounceFromWx + back.x;
+          catWz = pounceFromWz + back.z;
+        } else {
+          // Smooth eased horizontal flight along the parabolic arc
+          const airU = (u - crouchEnd) / (1 - crouchEnd);
+          const horizT = smoothstep(0, 1, airU);
+          const startX = pounceFromWx + localToWorldXZ(0, -2.5, swatAimYaw).x;
+          const startZ = pounceFromWz + localToWorldXZ(0, -2.5, swatAimYaw).z;
+          // Refresh landing spot for final heading accuracy while keeping trajectory continuous
+          const exactLand = computeSwatIdealRoot(state, swatTargetScreenX, swatTargetScreenY, heading);
+          pounceToWx = lerp(pounceToWx, exactLand.x, 0.35);
+          pounceToWz = lerp(pounceToWz, exactLand.z, 0.35);
+          catWx = lerp(startX, pounceToWx, horizT);
+          catWz = lerp(startZ, pounceToWz, horizT);
+        }
+
+        velWx = dt > 1e-4 ? (catWx - prevX) / dt : 0;
+        velWz = dt > 1e-4 ? (catWz - prevZ) / dt : 0;
+
+        if (pounceElapsed >= pounceDuration) {
+          pounceActive = false;
+          const finalLand = computeSwatIdealRoot(state, swatTargetScreenX, swatTargetScreenY, heading);
+          catWx = finalLand.x;
+          catWz = finalLand.z;
+          velWx *= 0.2;
+          velWz *= 0.2;
+          // Land directly onto the impact frame so paw slap + impact sparks trigger on touchdown!
+          clipTime = (clipDef.hitAt ?? 0.34) * clipDef.duration;
+          crossfadeFromPose = null;
+          pulseJellySquash(2.4);
+        }
+      } else {
+        // Near-range nimble 1-step swat alignment (capped speed -> zero teleport feel!)
+        const idealRootW = computeSwatIdealRoot(state, swatTargetScreenX, swatTargetScreenY, heading);
+        const errX = idealRootW.x - catWx;
+        const errZ = idealRootW.z - catWz;
+        const errDist = Math.hypot(errX, errZ);
+
+        if (errDist > 0.35) {
+          const pull = 1 - Math.exp(-18 * dt);
+          const maxStep = CONTROLLER_TUNING.swatNearMaxSpeed * invScale * dt;
+          const stepLen = Math.min(errDist, Math.min(errDist * pull * 1.45, maxStep));
           const invErr = 1 / errDist;
           const stepX = errX * invErr * stepLen;
           const stepZ = errZ * invErr * stepLen;
@@ -975,18 +1240,9 @@ export function createCatController(
           velWx = dt > 1e-4 ? stepX / dt : 0;
           velWz = dt > 1e-4 ? stepZ / dt : 0;
         } else {
-          // Gentle post-impact settle on exact spot
-          const pull = 1 - Math.exp(-26 * dt);
-          const stepX = errX * pull;
-          const stepZ = errZ * pull;
-          catWx += stepX;
-          catWz += stepZ;
-          velWx = dt > 1e-4 ? stepX / dt : 0;
-          velWz = dt > 1e-4 ? stepZ / dt : 0;
+          velWx *= Math.exp(-22 * dt);
+          velWz *= Math.exp(-22 * dt);
         }
-      } else {
-        velWx *= Math.exp(-22 * dt);
-        velWz *= Math.exp(-22 * dt);
       }
     } else if (canTranslate && state !== 'roll' && state !== 'wake') {
       let desiredWx = catWx;
@@ -995,7 +1251,14 @@ export function createCatController(
       let maxSpeed: number = CONTROLLER_TUNING.maxFollowSpeed * invScale;
       let lagTau: number = CONTROLLER_TUNING.tow;
 
-      if (distToTarget > CONTROLLER_TUNING.standoffDistance + CONTROLLER_TUNING.deadzone) {
+      if (pendingPounce) {
+        // Sprint briskly toward the far click's pounce launch zone with natural run motion
+        const pw = screenToWorld(pendingPounce.x, pendingPounce.y);
+        desiredWx = pw.x;
+        desiredWz = pw.z;
+        stiffness = CONTROLLER_TUNING.dashStiffness;
+        maxSpeed = CONTROLLER_TUNING.dashMaxSpeed * invScale;
+      } else if (distToTarget > CONTROLLER_TUNING.standoffDistance + CONTROLLER_TUNING.deadzone) {
         // Snappy tow follow keeping cat at paw reach behind cursor hotspot
         const ux = dxToTarget / distToTarget;
         const uz = dzToTarget / distToTarget;
@@ -1213,6 +1476,9 @@ export function createCatController(
     } else if (state === 'stretch') {
       clipTime = (clipTime + dt) % activeClip.duration;
       evalPhase = clipTime / activeClip.duration;
+    } else if (isSwatState(state) && pounceActive) {
+      // Hold clipTime during parabolic pounce flight until touchdown triggers impact
+      evalPhase = 0;
     } else {
       const speedMult = state === 'wake' && wakeFast ? 2.4 : 1;
       clipTime += dt * speedMult;
@@ -1258,9 +1524,12 @@ export function createCatController(
       }
     }
 
-    // 4. Evaluate base clip pose (with silky continuous walk <-> run gait blending)
+    // 4. Evaluate base clip pose (with silky continuous walk <-> run gait blending & pounce leap)
     let localPose: CatPoseData;
-    if (state === 'stretch') {
+    if (isSwatState(state) && pounceActive && activeSwatSide) {
+      const u = clamp(pounceElapsed / pounceDuration, 0, 1);
+      localPose = buildPouncePose(activeSwatSide, u, pounceArcHeight, state, heading);
+    } else if (state === 'stretch') {
       localPose = computeStretchPose(evalPhase, gripHeight);
     } else if (state === 'walk' || state === 'run') {
       if (runBlend <= 0.02) {

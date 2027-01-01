@@ -186,7 +186,7 @@ describe('createCatController', () => {
     }
   });
 
-  it('lands the striking paw accurately on the clicked screen point across near, far, and 0.25x scales', () => {
+  it('uses parabolic pounce leap & run-up without teleporting and lands the paw accurately across near, mid, far, and 0.25x scales', () => {
     const scenarios: Array<{
       scale: number;
       startX: number;
@@ -194,18 +194,26 @@ describe('createCatController', () => {
       clickX: number;
       clickY: number;
       side: PawSide;
+      expectLeap: boolean;
+      expectRunUp: boolean;
     }> = [
-      { scale: 1.0, startX: 200, startY: 200, clickX: 245, clickY: 220, side: 'left' },
-      { scale: 1.0, startX: 200, startY: 200, clickX: 620, clickY: 380, side: 'right' },
-      { scale: 1.0, startX: 600, startY: 400, clickX: 180, clickY: 160, side: 'left' },
-      { scale: 0.25, startX: 100, startY: 100, clickX: 520, clickY: 360, side: 'right' },
-      { scale: 1.5, startX: 300, startY: 300, clickX: 540, clickY: 260, side: 'both' },
+      { scale: 1.0, startX: 200, startY: 200, clickX: 245, clickY: 220, side: 'left', expectLeap: false, expectRunUp: false },
+      { scale: 1.0, startX: 200, startY: 200, clickX: 430, clickY: 280, side: 'right', expectLeap: true, expectRunUp: false },
+      { scale: 1.0, startX: 650, startY: 420, clickX: 160, clickY: 160, side: 'left', expectLeap: true, expectRunUp: true },
+      { scale: 0.25, startX: 100, startY: 100, clickX: 520, clickY: 360, side: 'right', expectLeap: true, expectRunUp: true },
+      { scale: 1.5, startX: 300, startY: 300, clickX: 540, clickY: 260, side: 'both', expectLeap: true, expectRunUp: false },
     ];
 
     for (const sc of scenarios) {
       const ctrl = createCatController({ x: sc.startX, y: sc.startY, scale: sc.scale });
       let hitSnap: ControllerSnapshot | null = null;
       let hitFired = false;
+      let peakRootY = 0;
+      let sawRun = false;
+      let maxFrameStepPx = 0;
+      let prevX = sc.startX;
+      let prevY = sc.startY;
+
       ctrl.on('hit', () => {
         hitFired = true;
       });
@@ -213,9 +221,15 @@ describe('createCatController', () => {
       let ts = 1000;
       const dt = 1 / 60;
       ctrl.press(sc.side, sc.clickX, sc.clickY, ts);
-      for (let i = 0; i < 30; i++) {
+      for (let i = 0; i < 90; i++) {
         ts += dt * 1000;
         const snap = ctrl.update(dt, ts);
+        const stepPx = Math.hypot(snap.x - prevX, snap.y - prevY);
+        if (stepPx > maxFrameStepPx) maxFrameStepPx = stepPx;
+        prevX = snap.x;
+        prevY = snap.y;
+        if (snap.pose.root.y > peakRootY) peakRootY = snap.pose.root.y;
+        if (snap.state === 'run' || snap.state === 'walk') sawRun = true;
         if (hitFired && !hitSnap) {
           hitSnap = snap;
           break;
@@ -223,6 +237,15 @@ describe('createCatController', () => {
       }
 
       expect(hitSnap).not.toBeNull();
+      // Anti-teleport invariant: no single 60Hz frame jumps across the screen
+      expect(maxFrameStepPx).toBeLessThan(55);
+      if (sc.expectLeap) {
+        expect(peakRootY).toBeGreaterThan(14);
+      }
+      if (sc.expectRunUp) {
+        expect(sawRun).toBe(true);
+      }
+
       const skel = solveSkeleton(hitSnap!.pose);
       const pL = projectPoint(skel.legFL.toe);
       const pR = projectPoint(skel.legFR.toe);
