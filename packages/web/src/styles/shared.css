@@ -1,27 +1,32 @@
 :root {
-  --bg: #eaeaea;
-  --surface: #f6f6f3;
-  --surface-hover: #fbfbf9;
-  --surface-subtle: #e2e2df;
-  --mat: #d5d5d2;
-  --ink: #050505;
-  --ink-secondary: #4c4c4a;
-  --ink-muted: #767672;
-  --amber: #e9b53a;
-  --amber-soft: rgba(233, 181, 58, 0.24);
-  --amber-ring: rgba(233, 181, 58, 0.48);
-  --amber-deep: #c7931d;
-  --border: rgba(5, 5, 5, 0.1);
-  --border-strong: rgba(5, 5, 5, 0.18);
-  --shadow-xs: 0 1px 2px rgba(5, 5, 5, 0.05);
-  --shadow-sm: 0 4px 14px rgba(5, 5, 5, 0.06), 0 1px 2px rgba(5, 5, 5, 0.05);
-  --shadow-md: 0 14px 36px rgba(5, 5, 5, 0.1), 0 2px 6px rgba(5, 5, 5, 0.06);
-  --shadow-lg: 0 28px 68px rgba(5, 5, 5, 0.18), 0 6px 16px rgba(5, 5, 5, 0.08);
+  --bg: #f3f6f8;
+  --surface: #ffffff;
+  --surface-hover: #f8fafc;
+  --surface-subtle: #e7edf1;
+  --mat: #dbe4ea;
+  --ink: #0f172a;
+  --ink-secondary: #475569;
+  --ink-muted: #64748b;
+  --accent: #0d9488;
+  --accent-soft: rgba(13, 148, 136, 0.14);
+  --accent-deep: #0f766e;
+  --coral: #f97316;
+  --coral-soft: rgba(249, 115, 22, 0.15);
+  --amber: #0d9488;
+  --amber-soft: rgba(13, 148, 136, 0.14);
+  --amber-ring: rgba(13, 148, 136, 0.34);
+  --amber-deep: #0f766e;
+  --border: rgba(15, 23, 42, 0.1);
+  --border-strong: rgba(15, 23, 42, 0.18);
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-sm: 0 4px 14px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 14px 36px rgba(15, 23, 42, 0.09), 0 2px 6px rgba(15, 23, 42, 0.05);
+  --shadow-lg: 0 28px 68px rgba(15, 23, 42, 0.16), 0 6px 16px rgba(15, 23, 42, 0.07);
   --radius-sm: 10px;
   --radius-md: 16px;
   --radius-lg: 24px;
   --radius-pill: 999px;
-  --font-sans: 'Figtree', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', 'Figtree', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
@@ -68,7 +73,7 @@ button {
   box-shadow: 0 0 0 5px var(--amber-ring);
 }
 
-/* Hide OS pointer when live cat cursor is active on fine pointers */
+/* Hide OS pointer when live companion cursor is active on fine pointers */
 @media (pointer: fine) {
   html.live,
   html.live * {
@@ -76,7 +81,7 @@ button {
   }
 }
 
-/* Live full-page Cat Cursor overlay */
+/* Live full-page PawKit cursor overlay */
 #cursor-canvas {
   position: fixed;
   inset: 0;

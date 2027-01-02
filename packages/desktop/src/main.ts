@@ -720,13 +720,13 @@ function rebuildTrayMenu(): void {
     },
     { type: 'separator' },
     {
-      label: 'Quit Cat Cursor',
+      label: 'Quit PawKit',
       role: 'quit',
     },
   );
 
   tray.setContextMenu(Menu.buildFromTemplate(template));
-  tray.setToolTip(settings.paused ? 'Cat Cursor (Paused)' : 'Cat Cursor');
+  tray.setToolTip(settings.paused ? 'PawKit (Paused)' : 'PawKit');
 }
 
 function registerGlobalShortcuts(): void {

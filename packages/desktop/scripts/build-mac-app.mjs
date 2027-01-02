@@ -13,8 +13,8 @@ if (process.platform !== 'darwin') {
   process.exit(1);
 }
 
-const APP_NAME = 'Cat Cursor';
-const BUNDLE_ID = 'com.junyeongnero.catcursor';
+const APP_NAME = 'PawKit';
+const BUNDLE_ID = 'com.junyeongnero.pawkit';
 const APP_VERSION = JSON.parse(
   fs.readFileSync(path.join(desktopRoot, 'package.json'), 'utf8'),
 ).version;
@@ -24,7 +24,7 @@ const releaseDir = path.join(desktopRoot, 'release');
 const appBundlePath = path.join(releaseDir, `${APP_NAME}.app`);
 
 function generateCatIconIcns(outIcnsPath) {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cat-cursor-icon-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pawkit-icon-'));
   const iconsetDir = path.join(tmpDir, 'AppIcon.iconset');
   fs.mkdirSync(iconsetDir, { recursive: true });
 
@@ -170,7 +170,7 @@ function buildInfoPlist() {
   <key>CFBundleExecutable</key>
   <string>${APP_NAME}</string>
   <key>CFBundleIconFile</key>
-  <string>CatCursor.icns</string>
+  <string>PawKit.icns</string>
   <key>CFBundleIdentifier</key>
   <string>${BUNDLE_ID}</string>
   <key>CFBundleInfoDictionaryVersion</key>
@@ -245,8 +245,8 @@ function buildMacApp() {
     stdio: 'inherit',
   });
 
-  // Generate custom Cat Cursor .icns icon
-  generateCatIconIcns(path.join(resourcesDir, 'CatCursor.icns'));
+  // Generate custom PawKit .icns icon
+  generateCatIconIcns(path.join(resourcesDir, 'PawKit.icns'));
 
   // Write clean Info.plist
   fs.writeFileSync(path.join(contentsDir, 'Info.plist'), buildInfoPlist(), 'utf8');

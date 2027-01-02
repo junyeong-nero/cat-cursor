@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Visual & functional verification harness for @cat-cursor/web using Playwright.
+Visual & functional verification harness for @pawkit/web using Playwright.
 Captures high-res screenshots across Landing, Modal, Mobile, Playground Play
 (Action Dock + Yarn Ball + Desktop Icons + Mini Window), Sprite Sheet (3/4 SE +
 Bones + expressive clips + all 6 coats), and Square 1:1 (Playground / Sheet / Mechanism).
@@ -14,7 +14,7 @@ BASE_URL = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:4173"
 OUT_DIR = Path(
     sys.argv[2]
     if len(sys.argv) > 2
-    else "/Users/junyeong-nero/workspace/cat-cursor/.playwright-artifacts"
+    else str(Path(__file__).resolve().parent.parent / ".playwright-artifacts")
 )
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 

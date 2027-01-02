@@ -8,9 +8,9 @@ import WebKit
 
 // MARK: - Constants & Catalog
 
-private let appName = "Cat Cursor"
-private let bundleId = "com.junyeongnero.catcursor"
-private let schemeName = "catcursor"
+private let appName = "PawKit"
+private let bundleId = "com.junyeongnero.pawkit"
+private let schemeName = "pawkit"
 private let studioWidth: CGFloat = 424
 private let studioHeight: CGFloat = 540
 
@@ -160,7 +160,7 @@ private func settingsFileURL() -> URL {
         ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
     return appSupport
         .appendingPathComponent(appName, isDirectory: true)
-        .appendingPathComponent("cat-cursor-settings.json")
+        .appendingPathComponent("pawkit-settings.json")
 }
 
 private func loadDesktopSettings() -> DesktopSettings {
@@ -243,7 +243,7 @@ private func computeOverlayWindowSize(scale: Double) -> CGFloat {
     return CGFloat(min(560, max(200, Int((safe * 220.0 + 90.0).rounded()))))
 }
 
-// MARK: - Local Asset Scheme Handler (catcursor://app/...)
+// MARK: - Local Asset Scheme Handler (pawkit://app/...)
 
 final class LocalAssetSchemeHandler: NSObject, WKURLSchemeHandler {
     private let rootDir: URL
@@ -317,11 +317,11 @@ final class LocalAssetSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 }
 
-private let debugLogEnabled = ProcessInfo.processInfo.environment["CAT_CURSOR_DEBUG"] == "1"
+private let debugLogEnabled = ProcessInfo.processInfo.environment["PAWKIT_DEBUG"] == "1"
 
 private func debugLog(_ msg: String) {
     if debugLogEnabled {
-        fputs("[CatCursor] \(msg)\n", stderr)
+        fputs("[PawKit] \(msg)\n", stderr)
         fflush(stderr)
     }
 }
@@ -421,7 +421,7 @@ private let catBridgeUserScriptSource = """
 // MARK: - Main Application Controller
 
 @MainActor
-final class CatCursorApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate, NSWindowDelegate {
+final class PawKitApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate, NSWindowDelegate {
     private var settings: DesktopSettings = loadDesktopSettings()
     private var rendererDistDir: URL!
     private var schemeHandler: LocalAssetSchemeHandler!
@@ -843,7 +843,7 @@ final class CatCursorApp: NSObject, NSApplicationDelegate, WKScriptMessageHandle
 
         case "jsError":
             if let msg = body["message"] as? String {
-                fputs("[CatCursor JS Error] \(msg)\n", stderr)
+                fputs("[PawKit JS Error] \(msg)\n", stderr)
             }
 
         default:
@@ -1134,7 +1134,7 @@ final class CatCursorApp: NSObject, NSApplicationDelegate, WKScriptMessageHandle
 
         menu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: "Quit Cat Cursor", action: #selector(menuQuit), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "Quit PawKit", action: #selector(menuQuit), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 
@@ -1618,7 +1618,7 @@ private func nativeEventTapCallback(
     userInfo: UnsafeMutableRawPointer?
 ) -> Unmanaged<CGEvent>? {
     if let userInfo {
-        let app = Unmanaged<CatCursorApp>.fromOpaque(userInfo).takeUnretainedValue()
+        let app = Unmanaged<PawKitApp>.fromOpaque(userInfo).takeUnretainedValue()
         MainActor.assumeIsolated {
             app.handleCGEvent(type: type, event: event)
         }
@@ -1643,7 +1643,7 @@ private func globalHotKeyCallback(
         &hotKeyID
     )
     if status == noErr {
-        let app = Unmanaged<CatCursorApp>.fromOpaque(userData).takeUnretainedValue()
+        let app = Unmanaged<PawKitApp>.fromOpaque(userData).takeUnretainedValue()
         MainActor.assumeIsolated {
             app.handleHotKey(id: hotKeyID.id)
         }
@@ -1655,7 +1655,7 @@ private func globalHotKeyCallback(
 
 MainActor.assumeIsolated {
     let app = NSApplication.shared
-    let delegate = CatCursorApp()
+    let delegate = PawKitApp()
     app.delegate = delegate
     app.run()
 }

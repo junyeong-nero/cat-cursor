@@ -13,7 +13,7 @@ import {
   type ClipName,
   type CoatId,
   type CoatStyle,
-} from '@cat-cursor/engine';
+} from '@pawkit/engine';
 
 export const ORDERED_COATS: readonly CoatId[] = COAT_LIST.map((c) => c.id);
 
@@ -38,11 +38,11 @@ export const ALL_CLIPS: readonly ClipName[] = [
   'roll',
 ] as const;
 
-const COAT_KEY = 'cat-cursor:coat';
-const ACCESSORY_KEY = 'cat-cursor:accessory';
-const SOUND_KEY = 'cat-cursor:sound';
-const VOLUME_KEY = 'cat-cursor:volume';
-const SIZE_KEY = 'cat-cursor:size';
+const COAT_KEY = 'pawkit:coat';
+const ACCESSORY_KEY = 'pawkit:accessory';
+const SOUND_KEY = 'pawkit:sound';
+const VOLUME_KEY = 'pawkit:volume';
+const SIZE_KEY = 'pawkit:size';
 
 export const SIZE_SCALE_MIN = 0.25;
 export const SIZE_SCALE_MAX = 2.5;

@@ -1,8 +1,8 @@
 {
-  "name": "@cat-cursor/desktop",
+  "name": "@pawkit/desktop",
   "version": "1.0.0",
   "private": true,
-  "description": "Cross-platform desktop cat cursor overlay app (macOS, Windows, Linux X11)",
+  "description": "Cross-platform desktop companion overlay app powered by @pawkit/engine (macOS, Windows, Linux X11)",
   "main": "dist/main.js",
   "scripts": {
     "dev": "pnpm run build && electron .",
@@ -17,7 +17,7 @@
     "package": "pnpm run build && electron-builder"
   },
   "dependencies": {
-    "@cat-cursor/engine": "workspace:*"
+    "@pawkit/engine": "workspace:*"
   },
   "devDependencies": {
     "electron": "^35.1.3",
@@ -26,8 +26,8 @@
     "vite": "^6.2.2"
   },
   "build": {
-    "appId": "com.junyeongnero.catcursor",
-    "productName": "Cat Cursor",
+    "appId": "com.junyeongnero.pawkit",
+    "productName": "PawKit",
     "files": [
       "dist/**/*",
       "renderer-dist/**/*",

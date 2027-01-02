@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { AccessoryId, CoatId, DesktopSettings } from './ipc-types';
 
-export const SETTINGS_FILENAME = 'cat-cursor-settings.json';
+export const SETTINGS_FILENAME = 'pawkit-settings.json';
 
 export const COAT_IDS: readonly CoatId[] = [
   'black',

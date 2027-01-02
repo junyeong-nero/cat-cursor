@@ -1,5 +1,5 @@
 {
-  "name": "@cat-cursor/web",
+  "name": "@pawkit/web",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -11,7 +11,7 @@
     "test": "echo 'web smoke ok'"
   },
   "dependencies": {
-    "@cat-cursor/engine": "workspace:*"
+    "@pawkit/engine": "workspace:*"
   },
   "devDependencies": {
     "typescript": "^5.8.2",

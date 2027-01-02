@@ -1,4 +1,4 @@
-import type { CatAudioEngine, CatControllerInstance } from '@cat-cursor/engine';
+import type { CatAudioEngine, CatControllerInstance } from '@pawkit/engine';
 import { fileTextSvg, folderSvg, sparkleSvg } from './icons.js';
 import { sizeCanvasHiDPI } from './shared.js';
 

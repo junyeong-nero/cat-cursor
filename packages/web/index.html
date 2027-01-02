@@ -3,32 +3,32 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Cat Cursor — Give your pointer a playful cat</title>
+    <title>PawKit — Procedural 3D→2D Companion Engine &amp; Desktop Overlay</title>
     <meta
       name="description"
-      content="Open-source procedural 3D-to-2D cat cursor engine. Play in the browser or run natively on Windows, macOS, and Linux."
+      content="Open-source procedural 3D-to-2D SDF companion engine with 16 animals, 6 hats, 2-bone IK, Web Audio synth, and a 908KB native macOS overlay. Zero sprite sheets, zero audio files."
     />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
   </head>
   <body class="landing-page">
-    <!-- Live full-page cat cursor overlay -->
+    <!-- Live full-page companion cursor overlay -->
     <canvas id="cursor-canvas" aria-hidden="true"></canvas>
     <div id="cursor-dot" aria-hidden="true"></div>
 
     <div class="landing-shell">
       <header class="site-header">
-        <a href="./index.html" class="brand-link" id="brand-logo" aria-label="Cat Cursor Home"></a>
+        <a href="./index.html" class="brand-link" id="brand-logo" aria-label="PawKit Home"></a>
 
         <nav class="site-nav" aria-label="Primary">
           <a href="./playground.html" class="nav-link nav-link-primary">Playground</a>
           <a
-            href="https://github.com/junyeong-nero/cat-cursor"
+            href="https://github.com/junyeong-nero/pawkit"
             class="nav-link"
             target="_blank"
             rel="noopener noreferrer"
@@ -36,7 +36,7 @@
           >
             GitHub
           </a>
-          <div class="size-control" title="Adjust cat size">
+          <div class="size-control" title="Adjust companion size">
             <span class="size-control-label">Size</span>
             <input
               type="range"
@@ -46,7 +46,7 @@
               max="2.5"
               step="0.05"
               value="1"
-              aria-label="Cat size"
+              aria-label="Companion size"
             />
             <span class="size-control-val" id="size-value">1.00×</span>
           </div>
@@ -61,135 +61,165 @@
         </nav>
       </header>
 
-      <main class="hero-main">
-        <div class="hero-grid">
-          <!-- Left Column -->
-          <section class="hero-copy" aria-labelledby="hero-heading">
-            <h1 class="hero-title" id="hero-heading">
-              Give your pointer a <span class="amber-accent">playful cat</span>
-            </h1>
+      <main class="studio-main">
+        <!-- Centered Editorial Hero -->
+        <section class="hero-intro" aria-labelledby="hero-heading">
+          <div class="hero-eyebrow">
+            <span class="eyebrow-dot" aria-hidden="true"></span>
+            <span>MIT Open Source · Zero Sprite Sheets · Zero Audio Files</span>
+          </div>
 
-            <p class="hero-lead">
-              A clean-room procedural 3D-to-2D cat companion that trots after your cursor, swats on
-              click, rolls when you scroll, purrs when you pet it, and tumbles if you shake the mouse.
-            </p>
+          <h1 class="hero-title" id="hero-heading">
+            Procedural 3D→2D companions,
+            <span class="title-accent">drawn live in code.</span>
+          </h1>
 
-            <div class="feature-card">
-              <div class="card-badge-row">
-                <span class="mit-badge">
-                  <span class="mit-badge-dot" aria-hidden="true"></span>
-                  Free · Open source (MIT)
-                </span>
-                <a href="./playground.html" class="playground-inline-link" id="card-playground-link">
-                  Try Playground
-                </a>
+          <p class="hero-lead">
+            16 animated animals, 6 hats, and 16 behaviors rendered at 60fps from smooth-min SDFs,
+            Marching Squares, analytical 2-bone IK, and Web Audio — built for any browser and a
+            <strong>908KB native macOS overlay</strong>.
+          </p>
+
+          <div class="hero-cta-row">
+            <a href="./playground.html" class="btn-primary-cta" id="btn-playground-cta">
+              Launch Interactive Playground
+            </a>
+            <button type="button" class="btn-secondary-cta" data-open-os="macos" id="btn-desktop-cta">
+              <span data-os-icon="macos"></span>
+              <span>Run on Desktop (macOS · Win · Linux)</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Wide Interactive Procedural Workbench -->
+        <section class="workbench-section" aria-label="Live procedural SDF and IK workbench">
+          <div class="workbench-card">
+            <div class="workbench-topbar">
+              <div class="workbench-status">
+                <span class="status-pulse" aria-hidden="true"></span>
+                <span class="status-text" id="hero-rig-badge">Black Cat · cat rig</span>
+                <span class="status-sep" aria-hidden="true">/</span>
+                <span class="status-clip" id="hero-trick-label">Curious Idle</span>
               </div>
 
-              <ul class="paw-features" id="paw-features">
-                <li>
-                  <span class="paw-bullet" data-paw></span>
-                  <span>
-                    <strong>16 procedural animations</strong> — real-time 2-bone IK limbs, spline
-                    tail, and crisp SDF silhouette shading in 8 directions.
-                  </span>
-                </li>
-                <li>
-                  <span class="paw-bullet" data-paw></span>
-                  <span>
-                    <strong>16 chonky companions &amp; 7 hats</strong> — pick from 9 cats plus
-                    Capybara, Shiba, Corgi, Panda, Bunny, Duck, and Red Panda with species cries
-                    &amp; live Web Audio.
-                  </span>
-                </li>
-                <li>
-                  <span class="paw-bullet" data-paw></span>
-                  <span>
-                    <strong>Browser &amp; desktop native</strong> — zero sprite sheets, lightweight
-                    transparent overlay built for Windows, macOS, and Linux.
-                  </span>
-                </li>
-              </ul>
-
-              <div class="desktop-block">
-                <div class="desktop-label-row">
-                  <span class="desktop-label">Run on desktop</span>
-                </div>
-                <div class="os-trio">
-                  <button type="button" class="os-btn" data-open-os="windows">
-                    <span data-os-icon="windows"></span>
-                    <span>Windows</span>
-                  </button>
-                  <button type="button" class="os-btn" data-open-os="macos">
-                    <span data-os-icon="macos"></span>
-                    <span>macOS</span>
-                  </button>
-                  <button type="button" class="os-btn" data-open-os="linux">
-                    <span data-os-icon="linux"></span>
-                    <span>Linux</span>
-                  </button>
-                </div>
-              </div>
-
-              <div class="card-cta-row">
-                <a href="./playground.html" class="btn-playground-cta" id="btn-playground-cta">
-                  Open Interactive Playground
-                </a>
+              <div class="workbench-top-actions">
+                <button
+                  type="button"
+                  class="bones-pill-btn"
+                  id="hero-bones-toggle"
+                  aria-pressed="false"
+                  title="Toggle live 2-bone IK skeleton overlay (B)"
+                >
+                  <span id="hero-bones-icon"></span>
+                  <span>IK Bones</span>
+                  <kbd>B</kbd>
+                </button>
+                <span class="stage-hint">Click stage to cry &amp; cycle clip</span>
               </div>
             </div>
-          </section>
 
-          <!-- Right Column: Hero Showcase -->
-          <section class="hero-showcase" aria-label="Interactive cat showcase">
             <div
-              class="showcase-stage"
+              class="workbench-stage"
               id="hero-stage"
               role="button"
               tabindex="0"
-              aria-label="Interactive cat showcase. Click to meow and cycle tricks."
+              aria-label="Interactive procedural companion canvas. Click to trigger cry and cycle animations."
             >
               <canvas id="hero-canvas"></canvas>
-              <div class="showcase-hud-top">
-                <span class="trick-pill">
-                  <span class="trick-pill-dot" aria-hidden="true"></span>
-                  <span id="hero-trick-label">Idle</span>
-                </span>
-                <span class="showcase-hint">Click for next trick</span>
-              </div>
             </div>
 
-            <div class="gesture-bar" aria-label="Cursor gesture guide">
-              <span class="gesture-item">Move</span>
-              <span class="gesture-sep" aria-hidden="true">·</span>
-              <span class="gesture-item">Click</span>
-              <span class="gesture-sep" aria-hidden="true">·</span>
-              <span class="gesture-item">Scroll</span>
-              <span class="gesture-sep" aria-hidden="true">·</span>
-              <span class="gesture-item">Pet</span>
-              <span class="gesture-sep" aria-hidden="true">·</span>
-              <span class="gesture-item">Shake</span>
-              <span class="gesture-sep" aria-hidden="true">·</span>
-              <span class="gesture-item"><kbd>M</kbd> meow</span>
+            <div class="workbench-controls">
+              <div class="control-row">
+                <span class="control-row-label">Companion</span>
+                <div class="chip-strip" id="quick-coat-strip" role="group" aria-label="Quick companion switcher"></div>
+              </div>
+
+              <div class="control-row control-row-split">
+                <div class="control-subrow">
+                  <span class="control-row-label">Hat</span>
+                  <div class="chip-strip" id="quick-hat-strip" role="group" aria-label="Quick hat switcher"></div>
+                </div>
+                <div class="control-subrow">
+                  <span class="control-row-label">Action</span>
+                  <div class="chip-strip" id="quick-trick-strip" role="group" aria-label="Quick animation triggers"></div>
+                </div>
+              </div>
             </div>
-          </section>
-        </div>
+          </div>
+
+          <div class="gesture-bar" aria-label="Cursor gesture guide">
+            <span class="gesture-item">Move to trot/gallop</span>
+            <span class="gesture-sep" aria-hidden="true">·</span>
+            <span class="gesture-item">Click to pounce &amp; swat</span>
+            <span class="gesture-sep" aria-hidden="true">·</span>
+            <span class="gesture-item">Scroll to roll</span>
+            <span class="gesture-sep" aria-hidden="true">·</span>
+            <span class="gesture-item">Gentle pet to purr 360°</span>
+            <span class="gesture-sep" aria-hidden="true">·</span>
+            <span class="gesture-item">Shake for dizzy tumble</span>
+          </div>
+        </section>
+
+        <!-- Engineering Architecture Strip -->
+        <section class="spec-grid" aria-label="Engine architecture highlights">
+          <article class="spec-card">
+            <div class="spec-kicker">01 · RENDERER</div>
+            <h2 class="spec-title">3D→2D Smooth-Min SDF</h2>
+            <p class="spec-desc">
+              Articulated 3D ellipsoids project at a 22° top angle into a 2D signed distance field,
+              contoured live via Marching Squares for crisp sticker outlines and rim shading.
+            </p>
+          </article>
+
+          <article class="spec-card">
+            <div class="spec-kicker">02 · RIG &amp; MOTION</div>
+            <h2 class="spec-title">2-Bone IK &amp; 10 Species Rigs</h2>
+            <p class="spec-desc">
+              4-foot ground locking, Hermite keyframe splines, a 12-segment collision tail, and
+              tailored anatomy for cats, capybaras, dogs, pandas, hoppers, ducks, and ghosts.
+            </p>
+          </article>
+
+          <article class="spec-card">
+            <div class="spec-kicker">03 · RUNTIME &amp; AUDIO</div>
+            <h2 class="spec-title">908KB Native macOS + Web Audio</h2>
+            <p class="spec-desc">
+              All cries and 26Hz purrs synthesize via Web Audio API. Run in the browser, as a
+              <strong>908KB Swift + WKWebView</strong> macOS app (~85% less RAM), or Electron on
+              Windows &amp; Linux.
+            </p>
+            <div class="spec-os-links">
+              <button type="button" class="mini-os-btn" data-open-os="macos">
+                <span data-os-icon="macos"></span><span>macOS</span>
+              </button>
+              <button type="button" class="mini-os-btn" data-open-os="windows">
+                <span data-os-icon="windows"></span><span>Windows</span>
+              </button>
+              <button type="button" class="mini-os-btn" data-open-os="linux">
+                <span data-os-icon="linux"></span><span>Linux</span>
+              </button>
+            </div>
+          </article>
+        </section>
       </main>
 
       <footer class="site-footer">
         <div>
-          MIT License · Open-source clean-room procedural cat cursor ·
+          MIT License · Inspired by classic <code>oneko</code> (1989) ·
           <a
-            href="https://github.com/junyeong-nero/cat-cursor"
+            href="https://github.com/junyeong-nero/pawkit"
             target="_blank"
             rel="noopener noreferrer"
             class="modal-repo-link"
-            >junyeong-nero/cat-cursor</a
+            >junyeong-nero/pawkit</a
           >
         </div>
         <div class="footer-shortcuts" aria-label="Keyboard shortcuts">
           <span class="footer-shortcut"><kbd>M</kbd> Cry</span>
           <span class="footer-shortcut"><kbd>C</kbd> Companion</span>
           <span class="footer-shortcut"><kbd>H</kbd> Hat</span>
-          <span class="footer-shortcut"><kbd>P</kbd> Pause cursor</span>
+          <span class="footer-shortcut"><kbd>B</kbd> IK Bones</span>
+          <span class="footer-shortcut"><kbd>P</kbd> Pause</span>
           <span class="footer-shortcut"><kbd>S</kbd> Sound</span>
         </div>
       </footer>
@@ -207,8 +237,8 @@
       <div class="modal-dialog">
         <div class="modal-header">
           <div>
-            <h2 class="modal-title" id="modal-title">Run Cat Cursor on Desktop</h2>
-            <p class="modal-subtitle">Transparent click-through overlay powered by @cat-cursor/engine</p>
+            <h2 class="modal-title" id="modal-title">Run PawKit on Desktop</h2>
+            <p class="modal-subtitle">Transparent click-through overlay powered by @pawkit/engine</p>
           </div>
           <button
             type="button"
@@ -219,13 +249,13 @@
         </div>
 
         <div class="modal-os-tabs" role="tablist" aria-label="Operating system">
-          <button type="button" class="modal-os-tab" role="tab" data-modal-os="windows">
-            <span data-os-icon="windows"></span>
-            <span>Windows</span>
-          </button>
           <button type="button" class="modal-os-tab" role="tab" data-modal-os="macos">
             <span data-os-icon="macos"></span>
             <span>macOS</span>
+          </button>
+          <button type="button" class="modal-os-tab" role="tab" data-modal-os="windows">
+            <span data-os-icon="windows"></span>
+            <span>Windows</span>
           </button>
           <button type="button" class="modal-os-tab" role="tab" data-modal-os="linux">
             <span data-os-icon="linux"></span>
@@ -246,7 +276,7 @@
         <div class="modal-footer">
           <span>Requires Node.js 20+ &amp; pnpm</span>
           <a
-            href="https://github.com/junyeong-nero/cat-cursor"
+            href="https://github.com/junyeong-nero/pawkit"
             target="_blank"
             rel="noopener noreferrer"
             class="modal-repo-link"

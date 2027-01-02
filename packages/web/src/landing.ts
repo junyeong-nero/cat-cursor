@@ -19,9 +19,10 @@ import {
   type CatPoseData,
   type ClipName,
   type CoatId,
-} from '@cat-cursor/engine';
+} from '@pawkit/engine';
 import {
   arrowRightSvg,
+  bonesSvg,
   checkSvg,
   closeSvg,
   copySvg,
@@ -29,7 +30,6 @@ import {
   linuxSvg,
   logoWordmarkSvg,
   macosSvg,
-  pawSvg,
   soundOffSvg,
   soundOnSvg,
   windowsSvg,
@@ -69,60 +69,75 @@ interface OsSetupSpec {
 }
 
 const OS_SETUP: Record<DesktopOS, OsSetupSpec> = {
-  windows: {
-    shell: 'PowerShell',
-    commands: [
-      'git clone https://github.com/junyeong-nero/cat-cursor.git',
-      'cd cat-cursor',
-      'pnpm install && pnpm build:engine',
-      'pnpm dev:desktop',
-    ].join('\n'),
-    noteHtml:
-      '<strong>Windows note:</strong> Runs a transparent click-through overlay across monitors. If Windows Defender prompts on first local launch, allow Node/Electron for private networks. Use the system tray icon to switch coats or pause.',
-  },
   macos: {
     shell: 'zsh / Terminal',
     commands: [
-      'git clone https://github.com/junyeong-nero/cat-cursor.git',
-      'cd cat-cursor',
+      'git clone https://github.com/junyeong-nero/pawkit.git',
+      'cd pawkit',
+      'pnpm install && pnpm build:engine',
+      'pnpm --filter @pawkit/desktop build:mac-app',
+      'open "packages/desktop/release/PawKit.app"',
+    ].join('\n'),
+    noteHtml:
+      '<strong>Native macOS Swift + WKWebView app (~908KB):</strong> Pointer tracking and 120Hz global click swats work immediately. For system-wide scroll rolls and volume-key cries, grant permission in <em>System Settings → Privacy &amp; Security → Accessibility</em>.',
+  },
+  windows: {
+    shell: 'PowerShell',
+    commands: [
+      'git clone https://github.com/junyeong-nero/pawkit.git',
+      'cd pawkit',
       'pnpm install && pnpm build:engine',
       'pnpm dev:desktop',
     ].join('\n'),
     noteHtml:
-      '<strong>macOS Accessibility permission:</strong> Grant permission in <em>System Settings → Privacy &amp; Security → Accessibility</em> (and Input Monitoring if prompted) so global clicks, scrolls, and shakes animate your cat outside the app window.',
+      '<strong>Windows note:</strong> Runs a transparent click-through overlay across monitors. Use the system tray icon to switch companions, hats, size, or pause anytime.',
   },
   linux: {
     shell: 'bash',
     commands: [
-      'git clone https://github.com/junyeong-nero/cat-cursor.git',
-      'cd cat-cursor',
+      'git clone https://github.com/junyeong-nero/pawkit.git',
+      'cd pawkit',
       'pnpm install && pnpm build:engine',
       'pnpm dev:desktop',
     ].join('\n'),
     noteHtml:
-      '<strong>Linux X11 / Wayland note:</strong> Full transparent click-through overlay works out of the box on X11 with a compositor (GNOME, KDE, Picom). On Wayland sessions, run with <code>XDG_SESSION_TYPE=x11</code> or XWayland for global cursor coordinates.',
+      '<strong>Linux X11 / Wayland note:</strong> Transparent click-through overlay works out of the box on X11 with a compositor (GNOME, KDE, Picom). On Wayland sessions, run with <code>XDG_SESSION_TYPE=x11</code> or XWayland for global cursor coordinates.',
   },
 };
 
 interface HeroTrick {
   clip: ClipName;
   label: string;
+  shortLabel: string;
   heading: number;
   holdSec: number;
 }
 
 const HERO_TRICKS: readonly HeroTrick[] = [
-  { clip: 'idle', label: 'Curious Idle', heading: -0.72, holdSec: 3.1 },
-  { clip: 'walk', label: 'Trotting Walk', heading: -0.78, holdSec: 3.0 },
-  { clip: 'pawRight', label: 'Playful Swat', heading: -0.68, holdSec: 2.0 },
-  { clip: 'purr360', label: 'Happy Purr', heading: -0.64, holdSec: 3.1 },
-  { clip: 'meow', label: 'Meow!', heading: -0.58, holdSec: 2.2 },
-  { clip: 'stretch', label: 'Big Stretch', heading: 0.72, holdSec: 2.8 },
-  { clip: 'roll', label: 'Scroll Roll', heading: -0.75, holdSec: 2.5 },
-  { clip: 'pawBoth', label: 'Double Pounce', heading: -0.52, holdSec: 2.1 },
-  { clip: 'spinFall', label: 'Dizzy Tumble', heading: -0.62, holdSec: 3.6 },
-  { clip: 'sit', label: 'Cozy Sit', heading: -0.66, holdSec: 2.8 },
+  { clip: 'idle', label: 'Curious Idle', shortLabel: 'Idle', heading: -0.72, holdSec: 3.1 },
+  { clip: 'walk', label: 'Trotting Walk', shortLabel: 'Walk', heading: -0.78, holdSec: 3.0 },
+  { clip: 'pawRight', label: 'Playful Swat', shortLabel: 'Swat', heading: -0.68, holdSec: 2.0 },
+  { clip: 'purr360', label: 'Happy Purr 360°', shortLabel: 'Purr', heading: -0.64, holdSec: 3.1 },
+  { clip: 'meow', label: 'Species Cry', shortLabel: 'Cry', heading: -0.58, holdSec: 2.2 },
+  { clip: 'stretch', label: 'Big Stretch', shortLabel: 'Stretch', heading: 0.72, holdSec: 2.8 },
+  { clip: 'roll', label: 'Scroll Roll', shortLabel: 'Roll', heading: -0.75, holdSec: 2.5 },
+  { clip: 'pawBoth', label: 'Double Pounce', shortLabel: 'Pounce', heading: -0.52, holdSec: 2.1 },
+  { clip: 'spinFall', label: 'Dizzy Tumble', shortLabel: 'Dizzy', heading: -0.62, holdSec: 3.6 },
+  { clip: 'sit', label: 'Cozy Sit', shortLabel: 'Sit', heading: -0.66, holdSec: 2.8 },
 ];
+
+const FEATURED_COATS: readonly CoatId[] = [
+  'black',
+  'orange',
+  'ghost',
+  'capybara',
+  'shiba',
+  'corgi',
+  'duck',
+  'redPanda',
+];
+
+const QUICK_TRICK_INDICES: readonly number[] = [1, 2, 3, 6, 5, 8, 4];
 
 function hydrateStaticIcons(): void {
   const brand = document.getElementById('brand-logo');
@@ -131,24 +146,20 @@ function hydrateStaticIcons(): void {
   const navGh = document.getElementById('nav-github');
   if (navGh) navGh.innerHTML = `${githubSvg(16)}<span>GitHub</span>`;
 
-  const inlineLink = document.getElementById('card-playground-link');
-  if (inlineLink) inlineLink.innerHTML = `<span>Try Playground</span>${arrowRightSvg(15)}`;
-
   const ctaBtn = document.getElementById('btn-playground-cta');
-  if (ctaBtn) ctaBtn.innerHTML = `<span>Open Interactive Playground</span>${arrowRightSvg(16)}`;
+  if (ctaBtn) ctaBtn.innerHTML = `<span>Launch Interactive Playground</span>${arrowRightSvg(16)}`;
 
-  document.querySelectorAll<HTMLElement>('[data-paw]').forEach((el) => {
-    el.innerHTML = pawSvg(13);
-  });
+  const bonesIcon = document.getElementById('hero-bones-icon');
+  if (bonesIcon) bonesIcon.innerHTML = bonesSvg(14);
 
   document.querySelectorAll<HTMLElement>('[data-os-icon="windows"]').forEach((el) => {
-    el.innerHTML = windowsSvg(15);
+    el.innerHTML = windowsSvg(14);
   });
   document.querySelectorAll<HTMLElement>('[data-os-icon="macos"]').forEach((el) => {
-    el.innerHTML = macosSvg(15);
+    el.innerHTML = macosSvg(14);
   });
   document.querySelectorAll<HTMLElement>('[data-os-icon="linux"]').forEach((el) => {
-    el.innerHTML = linuxSvg(15);
+    el.innerHTML = linuxSvg(14);
   });
 
   const modalClose = document.getElementById('modal-close');
@@ -164,6 +175,7 @@ function initLanding(): void {
   let activeAccessory: AccessoryId = loadSavedAccessory();
   let sizeScale = loadSavedSizeScale();
   let soundEnabled = loadSoundEnabled();
+  let showBones = false;
   let cursorPaused = false;
   let pickerOpen = false;
   let fullscreenActive = Boolean(document.fullscreenElement);
@@ -198,6 +210,30 @@ function initLanding(): void {
   // Visual Companion & Wardrobe Picker
   let picker: CompanionPickerInstance | null = null;
 
+  const heroRigBadge = document.getElementById('hero-rig-badge');
+  const quickCoatStrip = document.getElementById('quick-coat-strip');
+  const quickHatStrip = document.getElementById('quick-hat-strip');
+  const quickTrickStrip = document.getElementById('quick-trick-strip');
+  const bonesToggleBtn = document.getElementById('hero-bones-toggle');
+
+  const syncWorkbenchBadges = (): void => {
+    const style = getCoatStyle(activeCoat);
+    if (heroRigBadge) {
+      const rigLabel = style.rigId ?? style.species;
+      heroRigBadge.textContent = `${style.label} · ${rigLabel} rig`;
+    }
+    if (quickCoatStrip) {
+      quickCoatStrip.querySelectorAll<HTMLButtonElement>('[data-quick-coat]').forEach((btn) => {
+        btn.classList.toggle('is-active', btn.dataset.quickCoat === activeCoat);
+      });
+    }
+    if (quickHatStrip) {
+      quickHatStrip.querySelectorAll<HTMLButtonElement>('[data-quick-hat]').forEach((btn) => {
+        btn.classList.toggle('is-active', btn.dataset.quickHat === activeAccessory);
+      });
+    }
+  };
+
   const applyCoat = (coat: CoatId, announce = false): void => {
     const prevCoat = activeCoat;
     const nextAccessory = resolveAccessoryForCoatChange(coat, activeAccessory, prevCoat);
@@ -208,6 +244,7 @@ function initLanding(): void {
       saveAccessory(activeAccessory);
     }
     picker?.setState(activeCoat, activeAccessory);
+    syncWorkbenchBadges();
     if (announce) {
       const style = getCoatStyle(coat);
       const hatSuffix =
@@ -220,6 +257,7 @@ function initLanding(): void {
     activeAccessory = accessory;
     saveAccessory(accessory);
     picker?.setState(activeCoat, activeAccessory);
+    syncWorkbenchBadges();
     if (announce) {
       const acc = getAccessoryStyle(accessory);
       showToast(accessory === 'none' ? 'Hat removed' : `Hat: ${acc.label}`);
@@ -246,6 +284,63 @@ function initLanding(): void {
       },
     });
   }
+
+  // Hydrate quick workbench companion & hat chips
+  if (quickCoatStrip) {
+    for (const coatId of FEATURED_COATS) {
+      const style = getCoatStyle(coatId);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'wb-chip';
+      btn.dataset.quickCoat = coatId;
+      btn.innerHTML = `<span class="wb-chip-dot" style="background:${style.swatch}"></span><span>${style.label}</span>`;
+      btn.addEventListener('click', () => {
+        audio.unlock();
+        applyCoat(coatId, true);
+        playActiveCry(0.45);
+      });
+      quickCoatStrip.appendChild(btn);
+    }
+
+    const allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.className = 'wb-chip is-accent';
+    allBtn.textContent = 'All 16…';
+    allBtn.addEventListener('click', () => {
+      picker?.open();
+    });
+    quickCoatStrip.appendChild(allBtn);
+  }
+
+  if (quickHatStrip) {
+    for (const accId of ORDERED_ACCESSORIES) {
+      const acc = getAccessoryStyle(accId);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'wb-chip';
+      btn.dataset.quickHat = accId;
+      btn.textContent = acc.label;
+      btn.addEventListener('click', () => {
+        audio.unlock();
+        applyAccessory(accId, true);
+      });
+      quickHatStrip.appendChild(btn);
+    }
+  }
+
+  // Live IK Bones toggle
+  const syncBonesUi = (): void => {
+    if (!bonesToggleBtn) return;
+    bonesToggleBtn.classList.toggle('is-active', showBones);
+    bonesToggleBtn.setAttribute('aria-pressed', String(showBones));
+  };
+  const toggleBones = (): void => {
+    showBones = !showBones;
+    syncBonesUi();
+    showToast(showBones ? 'IK skeleton overlay on' : 'IK skeleton overlay off');
+  };
+  bonesToggleBtn?.addEventListener('click', toggleBones);
+  syncBonesUi();
 
   // Sound toggle button
   const soundBtn = document.getElementById('sound-toggle');
@@ -359,7 +454,7 @@ function initLanding(): void {
 
   renderModalOs('macos');
 
-  // ===================== HERO SHOWCASE CANVAS =====================
+  // ===================== HERO WORKBENCH CANVAS =====================
   const heroStage = document.getElementById('hero-stage');
   const heroCanvas = document.getElementById('hero-canvas') as HTMLCanvasElement | null;
   const heroTrickLabel = document.getElementById('hero-trick-label');
@@ -383,13 +478,21 @@ function initLanding(): void {
     return sampled;
   };
 
-  const advanceHeroTrick = (triggerMeow = false): void => {
+  const syncTrickChips = (): void => {
+    if (!quickTrickStrip) return;
+    quickTrickStrip.querySelectorAll<HTMLButtonElement>('[data-trick-idx]').forEach((btn) => {
+      btn.classList.toggle('is-active', Number(btn.dataset.trickIdx) === trickIndex);
+    });
+  };
+
+  const setHeroTrick = (nextIndex: number, triggerMeow = false): void => {
     const prevTrick = HERO_TRICKS[trickIndex];
     fromPose = clonePose(sampleTrickPose(prevTrick, trickElapsed));
-    trickIndex = (trickIndex + 1) % HERO_TRICKS.length;
+    trickIndex = ((nextIndex % HERO_TRICKS.length) + HERO_TRICKS.length) % HERO_TRICKS.length;
     trickElapsed = 0;
     crossfade = 0;
     if (heroTrickLabel) heroTrickLabel.textContent = HERO_TRICKS[trickIndex].label;
+    syncTrickChips();
     if (triggerMeow) {
       heroMeowElapsed = 0;
       audio.unlock();
@@ -397,7 +500,28 @@ function initLanding(): void {
     }
   };
 
+  const advanceHeroTrick = (triggerMeow = false): void => {
+    setHeroTrick(trickIndex + 1, triggerMeow);
+  };
+
+  if (quickTrickStrip) {
+    for (const idx of QUICK_TRICK_INDICES) {
+      const trick = HERO_TRICKS[idx];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'wb-chip';
+      btn.dataset.trickIdx = String(idx);
+      btn.textContent = trick.shortLabel;
+      btn.addEventListener('click', () => {
+        setHeroTrick(idx, trick.clip === 'meow');
+      });
+      quickTrickStrip.appendChild(btn);
+    }
+  }
+
   if (heroTrickLabel) heroTrickLabel.textContent = HERO_TRICKS[0].label;
+  syncWorkbenchBadges();
+  syncTrickChips();
 
   heroStage?.addEventListener('click', () => {
     advanceHeroTrick(true);
@@ -416,14 +540,14 @@ function initLanding(): void {
       if (!heroStage) return;
       const rect = heroStage.getBoundingClientRect();
       const cx = rect.left + rect.width * 0.5;
-      const cy = rect.top + rect.height * 0.52;
+      const cy = rect.top + rect.height * 0.54;
       heroLookTargetX = clamp((e.clientX - cx) / Math.max(180, rect.width * 0.75), -1, 1);
       heroLookTargetY = clamp((e.clientY - cy) / Math.max(180, rect.height * 0.75), -1, 1);
     },
     { passive: true }
   );
 
-  // ===================== LIVE FULL-PAGE CAT CURSOR =====================
+  // ===================== LIVE FULL-PAGE COMPANION CURSOR =====================
   const cursorCanvas = document.getElementById('cursor-canvas') as HTMLCanvasElement | null;
   const cursorDot = document.getElementById('cursor-dot');
 
@@ -436,7 +560,7 @@ function initLanding(): void {
   controller.setBounds(window.innerWidth, window.innerHeight);
   const unwireAudio = wireAudioToController(controller, audio, () => activeCoat);
 
-  // Size seekbar wiring (cursor cat + proportional hero response)
+  // Size seekbar wiring
   const sizeSliderEl = document.getElementById('size-slider') as HTMLInputElement | null;
   const sizeValueEl = document.getElementById('size-value');
   const syncSizeUi = (): void => {
@@ -518,7 +642,7 @@ function initLanding(): void {
     controller.setBounds(window.innerWidth, window.innerHeight);
   });
 
-  // Keyboard shortcuts: M cry, C cycle companion, H cycle hat, P pause cursor, S sound, Esc close modal
+  // Keyboard shortcuts: M cry, C cycle companion, H cycle hat, B toggle IK bones, P pause, S sound, Esc close modal
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && modalOpen) {
       closeModal();
@@ -541,10 +665,12 @@ function initLanding(): void {
       const idx = ORDERED_ACCESSORIES.indexOf(activeAccessory);
       const next = ORDERED_ACCESSORIES[(idx + 1) % ORDERED_ACCESSORIES.length];
       applyAccessory(next, true);
+    } else if (key === 'b') {
+      toggleBones();
     } else if (key === 'p') {
       cursorPaused = !cursorPaused;
       syncCursorState();
-      showToast(cursorPaused ? 'Cat cursor paused' : 'Cat cursor active');
+      showToast(cursorPaused ? 'Companion cursor paused' : 'Companion cursor active');
     } else if (key === 's') {
       toggleSound();
     }
@@ -564,30 +690,36 @@ function initLanding(): void {
 
     ctx.clearRect(0, 0, rect.width, rect.height);
 
-    // Subtle warm paper grain vignette + amber oval mat
+    // Subtle technical studio reticle / ground ellipse under the procedural rig
     const cx = rect.width * 0.5;
-    const cy = rect.height * 0.62;
-    const matRx = Math.min(rect.width * 0.35, 168);
-    const matRy = matRx * 0.42;
+    const cy = rect.height * 0.69;
+    const ringRx = Math.min(rect.width * 0.22, 144);
+    const ringRy = ringRx * 0.34;
 
-    // Soft ambient shadow under the amber mat
     ctx.save();
+    // Soft ground tint ellipse
     ctx.beginPath();
-    ctx.ellipse(cx, cy + 12, matRx * 1.03, matRy * 1.04, 0, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(5, 5, 5, 0.06)';
+    ctx.ellipse(cx, cy + 8, ringRx, ringRy, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(13, 148, 136, 0.08)';
     ctx.fill();
 
-    // Amber oval mat
+    // Dashed technical ground-plane ring
+    ctx.setLineDash([5, 5]);
     ctx.beginPath();
-    ctx.ellipse(cx, cy + 6, matRx, matRy, 0, 0, Math.PI * 2);
-    ctx.fillStyle = '#e9b53a';
-    ctx.fill();
+    ctx.ellipse(cx, cy + 8, ringRx, ringRy, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.16)';
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
 
-    // Subtle crisp inner highlight ring on mat
+    // Subtle center crosshair ticks
+    ctx.setLineDash([]);
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.12)';
+    ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.ellipse(cx, cy + 6, matRx - 6, matRy - 3.5, 0, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(246, 246, 243, 0.36)';
-    ctx.lineWidth = 1.5;
+    ctx.moveTo(cx - ringRx - 14, cy + 8);
+    ctx.lineTo(cx - ringRx - 4, cy + 8);
+    ctx.moveTo(cx + ringRx + 4, cy + 8);
+    ctx.lineTo(cx + ringRx + 14, cy + 8);
     ctx.stroke();
     ctx.restore();
 
@@ -615,7 +747,7 @@ function initLanding(): void {
     pose.eyes.lookX = clamp(pose.eyes.lookX + heroLookX * 0.72, -1, 1);
     pose.eyes.lookY = clamp(pose.eyes.lookY + heroLookY * 0.55, -1, 1);
 
-    // Optional click-meow overlay on hero cat
+    // Optional click-cry overlay on hero companion
     if (heroMeowElapsed >= 0) {
       heroMeowElapsed += dt;
       if (heroMeowElapsed <= MEOW_TIMING.duration) {
@@ -625,8 +757,8 @@ function initLanding(): void {
       }
     }
 
-    const heroMultiplier = clamp(0.68 + (sizeScale - 0.25) * 0.22, 0.65, 1.2);
-    const heroScale = baseScale * (Math.min(rect.width, rect.height) / 142) * heroMultiplier;
+    const heroMultiplier = clamp(0.72 + (sizeScale - 0.25) * 0.22, 0.68, 1.25);
+    const heroScale = baseScale * (Math.min(rect.width * 0.58, rect.height) / 132) * heroMultiplier;
     drawCat(ctx, pose, {
       x: cx,
       y: cy - rect.height * 0.02,
@@ -637,6 +769,7 @@ function initLanding(): void {
       outline: true,
       rim: true,
       fx: true,
+      debugBones: showBones,
       viewBounds: [0, 0, rect.width, rect.height],
     });
   };
@@ -653,7 +786,6 @@ function initLanding(): void {
       return;
     }
     if (fullscreenActive) {
-      // Keep last drawn frame while CSS transitions #cursor-canvas opacity smoothly to 0.
       return;
     }
     ctx.clearRect(0, 0, w, h);
@@ -669,6 +801,7 @@ function initLanding(): void {
       outline: true,
       rim: true,
       fx: true,
+      debugBones: showBones,
       viewBounds: [0, 0, w, h],
     });
   };

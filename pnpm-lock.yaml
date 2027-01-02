@@ -203,7 +203,7 @@ importers:
 
   packages/desktop:
     dependencies:
-      '@cat-cursor/engine':
+      '@pawkit/engine':
         specifier: workspace:*
         version: link:../cat-engine
     devDependencies:
@@ -222,7 +222,7 @@ importers:
 
   packages/web:
     dependencies:
-      '@cat-cursor/engine':
+      '@pawkit/engine':
         specifier: workspace:*
         version: link:../cat-engine
     devDependencies:

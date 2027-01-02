@@ -11,7 +11,7 @@ import {
   type AccessoryStyle,
   type CoatId,
   type CoatStyle,
-} from '@cat-cursor/engine';
+} from '@pawkit/engine';
 import { checkSvg, chevronDownSvg, closeSvg } from './icons.js';
 import { getEngineBaseScale, prefersReducedMotion, sizeCanvasHiDPI } from './shared.js';
 

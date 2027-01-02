@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('electron', () => ({
   app: {
     isPackaged: false,
-    getAppPath: () => '/tmp/cat-cursor-test',
-    getPath: () => '/tmp/cat-cursor-userdata',
+    getAppPath: () => '/tmp/pawkit-test',
+    getPath: () => '/tmp/pawkit-userdata',
   },
   screen: {
     getCursorScreenPoint: () => ({ x: 0, y: 0 }),

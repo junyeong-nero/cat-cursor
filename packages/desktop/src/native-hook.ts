@@ -137,7 +137,7 @@ export function openMacAccessibilitySettings(): void {
   if (process.platform !== 'darwin') {
     return;
   }
-  // Prompt macOS TCC so "Cat Cursor" is automatically added to Privacy & Security -> Accessibility.
+  // Prompt macOS TCC so "PawKit" is automatically added to Privacy & Security -> Accessibility.
   try {
     if (typeof systemPreferences.isTrustedAccessibilityClient === 'function') {
       systemPreferences.isTrustedAccessibilityClient(true);

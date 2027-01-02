@@ -12,7 +12,7 @@ import {
   type ClipName,
   type CoatId,
   type CoatStyle,
-} from '@cat-cursor/engine';
+} from '@pawkit/engine';
 import type { DesktopSettings } from './ipc-types';
 
 type StudioTab = 'cat' | 'friend' | 'hat';

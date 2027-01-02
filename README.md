@@ -1,56 +1,59 @@
-# Cat Cursor
+# PawKit
 
-An open-source, clean-room procedural 3D-to-2D cat cursor engine, interactive web playground, and cross-platform transparent desktop overlay app.
+An open-source procedural **3D-to-2D SDF companion engine**, interactive web workbench, and lightweight cross-platform desktop overlay — inspired by classic `oneko` (1989).
 
-A small procedural cat trots after your mouse pointer, swats when you click, tumbles into a roll when you scroll, purrs in a happy 360° spin when gently petted, spins into a dizzy flop if you shake the mouse, meows on demand, and curls up for a nap when left alone — rendered live at 60fps with zero sprite sheets and zero audio files.
+Every companion trots after your pointer, leaps into a parabolic swat when you click, curls into a roll when you scroll, purrs in a happy 360° spin when gently petted, tumbles dizzy if you shake the mouse, cries on demand, and curls up for a nap when idle — rendered live at 60fps with **zero sprite sheets** and **zero audio files**.
 
-![Cat Cursor Landing](docs/screenshots/landing.png)
+**[Try the Live Web Workbench & Playground →](https://junyeong-nero.github.io/pawkit/)**
+
+![PawKit Interactive Workbench](docs/screenshots/landing.png)
 
 ---
 
 ## Highlights
 
-- **Zero-asset procedural 3D→2D SDF renderer (`@cat-cursor/engine`)**
-  - Analytical 2-bone IK legs, arched spine & neck, sculpted tapered ears, and a 12-segment 3D tail with ground-plane sliding collision.
-  - 3D ellipsoids projected onto a 22° top-angled plane into a 2D smooth-minimum signed distance field (SDF), contoured via Marching Squares with crisp sticker outlines and depth-contrast rim lighting.
-  - 3D skull surface-projected decals: gaze-tracking eyes (blink, happy `^ ^`, dizzy spirals `@ @`, odd-eye support), open mouth with tongue & twin fangs, and an 8-spoke forehead loading spinner.
-  - 7 comic FX layers: orbiting 3D stars, floating hearts, rising `Zzz`, paw impact bursts, purr vibration arcs, and a hand-drawn boiling `MEOW!` speech bubble clamped to viewport bounds.
+- **Zero-asset procedural 3D→2D SDF renderer (`@pawkit/engine`)**
+  - Analytical 2-bone IK limbs with 4-foot ground locking, arched spine & neck, sculpted ears, and a 12-segment 3D spline tail with ground-plane sliding collision.
+  - Articulated 3D ellipsoids projected onto a 22° top-angled plane into a 2D smooth-minimum signed distance field (SDF), contoured live via Marching Squares for crisp sticker outlines and depth-contrast rim lighting.
+  - 3D skull surface-projected decals (gaze-tracking eyes, blinks, happy `^ ^`, dizzy spirals `@ @`, odd-eye support, mouths & fangs, forehead spinner) and 7 comic FX layers (click shockwaves, orbiting stars, floating hearts, `Zzz`, purr vibration arcs, boiling speech bubbles).
+- **16 procedural companions & 6 3D hats across 10 species rigs**
+  - **9 Cats**: Black Cat, Orange Tabby, Tuxedo, Calico, Siamese, Odd-Eye White, Grey Tabby, British Shorthair, and floating Ghost Cat.
+  - **7 Animal Friends**: Capybara, Shiba Inu, Corgi, Chonky Panda, Chonky Bunny (hopper rig), Derpy Duck (biped rig), and Red Panda.
+  - **6 Hats**: Tangerine, Frog Hat, Ribbon, Bread Toast, Crown, and Sprout — aligned automatically to each species' 3D skull rig.
 - **16 expressive procedural animations**
   - `idle`, `walk`, `run`, `sit`, `loading`, `lieDown`, `sleep`, `wake`, `pawLeft`, `pawRight`, `pawBoth`, `spinFall`, `purr360`, `stretch`, `meow`, `roll`
-  - Hermite spline keyframing with impact tangents, follow-through lag on ears/tail/head, 4-foot IK foot-locking step planner, and C2 quintic pose crossfades.
-- **6 procedural coats**
-  - **Black**, **Orange Tabby**, **Tuxedo**, **Calico**, **Siamese**, and **Odd-Eye White**.
+  - Hermite spline keyframing with impact tangents, follow-through lag, parabolic pounce-to-swat leaps, and C2 quintic pose crossfades.
 - **Zero-asset Web Audio synthesizer**
-  - Synthesizes formant-filtered meows, soft paw swats, 26 Hz amplitude-modulated purring, dizzy sparkles, roll cues, wake trills, and subtle footsteps directly via Web Audio API.
-- **Interactive Web Landing & Playground (`@cat-cursor/web`)**
-  - **Landing Page**: Hero showcase with live trick cycling, gaze tracking, live full-page cat cursor, coat switcher, and OS setup guide modal.
-  - **Play View**: Live cat cursor + physics yarn ball (kickable & draggable), draggable desktop icons (`purr-notes.txt`, `catnip/`), mini windows, frosted context menu, and a 12-action live thumbnail Dock.
-  - **Sprite Sheet Inspector**: Frame-by-frame scrubber, 8-direction compass dial, speed controls (`0.25×`–`2×`), **Show bones** IK overlay, and interactive All-Clips Strip Grid.
-  - **Square 1:1 Mode**: Self-contained 1:1 frame with `Playground`, `Sprite sheet` (live 4×4 grid), and `Mechanism` rig inspector tabs.
-- **Cross-Platform Desktop Overlay App (`@cat-cursor/desktop`)**
-  - Sandboxed transparent, frameless, click-through, always-on-top Electron overlay (`Windows`, `macOS`, `Linux X11`) with system tray controls and global shortcuts.
-  - Native **macOS Swift 6 input helper** (`CGEventTap`) for system-wide click swats, right-click swats, scroll-wheel rolls, and volume-key meows, with automatic polling fallback when Accessibility permission is not granted.
+  - Synthesizes species-specific cries (`MEOW!`, `BOO!`, `CHILL`, `BORK!`, `WOOF!`, `NOM!`, `BOING!`, `QUACK!`, `SQUEAK!`), soft paw swats, 26 Hz amplitude-modulated purring, dizzy sparkles, roll cues, and subtle footsteps via Web Audio API.
+- **Interactive Web Studio & Playground (`@pawkit/web`)**
+  - **Workbench Landing**: Live procedural stage with instant animal/hat/action switches and a real-time **IK Bones (`B`)** skeleton overlay.
+  - **Play View**: Live companion cursor + kickable/draggable physics yarn ball, draggable desktop icons, mini windows, context menu, and a 12-action live thumbnail dock.
+  - **Sprite Sheet Inspector**: Frame-by-frame scrubber, 8-direction compass dial, speed controls (`0.25×`–`2×`), **Show bones** IK overlay, and All-Clips Strip Grid.
+  - **Square 1:1 Mode**: Self-contained 1:1 frame with `Playground`, `Sprite sheet` (4×4 live grid), and `Mechanism` rig inspector tabs.
+- **Ultra-lightweight Native macOS App + Cross-Platform Desktop Overlay (`@pawkit/desktop`)**
+  - **macOS Native Shell**: Pure **Swift + AppKit + WKWebView** (`PawKit.app`) — **~908KB bundle**, ~85% less RAM than Electron, 120Hz global click detection even without Accessibility permission, fullscreen auto-fade, and menu bar Companion Studio.
+  - **Windows & Linux X11**: Sandboxed transparent, frameless, click-through Electron overlay with system tray controls and global shortcuts.
 
 ---
 
 ## Previews
 
-| Interactive Playground & Toys | Sprite Sheet Inspector | All 16 Clips (4×4 Live) |
+| 16 Companions & Species Rigs | 3D Hat Alignment | Interactive Playground & Inspector |
 | --- | --- | --- |
-| ![Playground](docs/screenshots/playground.png) | ![Sprite Sheet](docs/screenshots/sprite-sheet.png) | ![All Clips](docs/screenshots/all-clips.png) |
+| ![Companions](docs/screenshots/companions.png) | ![Hats](docs/screenshots/hats.png) | ![Playground](docs/screenshots/playground.png) |
 
 ---
 
 ## Monorepo Structure
 
 ```text
-cat-cursor/
+pawkit/
 ├── packages/
-│   ├── cat-engine/   # Pure TypeScript procedural 3D→2D SDF engine, clips, controller & Web Audio synth
-│   ├── web/          # Vite multi-page web app (Landing page + full Interactive Playground)
-│   └── desktop/      # Electron transparent overlay + system tray + macOS Swift 6 global input helper
+│   ├── cat-engine/   # @pawkit/engine — Pure TypeScript 3D→2D SDF renderer, 10 species rigs, clips, controller & Web Audio synth
+│   ├── web/          # @pawkit/web — Vite multi-page interactive workbench & playground
+│   └── desktop/      # @pawkit/desktop — 908KB native Swift macOS app + cross-platform Electron overlay
 ├── scripts/
-│   └── visual-verify.py  # Playwright multi-view screenshot & console-error verification harness
+│   └── visual-verify.py
 ├── docs/screenshots/
 ├── LICENSE           # MIT
 └── package.json
@@ -63,9 +66,9 @@ cat-cursor/
 ### Prerequisites
 
 - **Node.js 20+** and **pnpm 10+**
-- *(macOS desktop native helper)* Xcode Command Line Tools (`swiftc`) — compiled automatically during `pnpm build`
+- *(macOS native app)* Xcode Command Line Tools (`swiftc`)
 
-### Install & Run Web App (Landing + Playground)
+### Run Web Workbench & Playground
 
 ```bash
 pnpm install
@@ -74,10 +77,25 @@ pnpm dev
 ```
 
 Open:
-- Landing page: `http://localhost:4173/`
+- Workbench: `http://localhost:4173/`
 - Playground: `http://localhost:4173/playground.html`
 
-### Run Desktop Overlay App
+### Build & Run Native macOS App (`~908KB PawKit.app`)
+
+```bash
+pnpm install
+pnpm build:engine
+pnpm --filter @pawkit/desktop build:mac-app
+open "packages/desktop/release/PawKit.app"
+```
+
+To install directly into `/Applications/PawKit.app`:
+
+```bash
+pnpm --filter @pawkit/desktop install:mac
+```
+
+### Run Cross-Platform Electron Overlay (Windows / Linux / macOS)
 
 ```bash
 pnpm install
@@ -85,7 +103,7 @@ pnpm build
 pnpm dev:desktop
 ```
 
-### Build, Typecheck & Test Everything
+### Typecheck, Test & Build Everything
 
 ```bash
 pnpm typecheck
@@ -93,10 +111,10 @@ pnpm test
 pnpm build
 ```
 
-Package desktop distributables (`.dmg`/`.zip` on macOS, `.exe` on Windows, `.AppImage`/`.deb` on Linux):
+Package Electron distributables (`.exe` on Windows, `.AppImage`/`.deb` on Linux, `.dmg`/`.zip` on macOS):
 
 ```bash
-pnpm --filter @cat-cursor/desktop package
+pnpm --filter @pawkit/desktop package
 ```
 
 ---
@@ -105,23 +123,23 @@ pnpm --filter @cat-cursor/desktop package
 
 ### Pointer & Gestures
 - **Move**: Walks at normal pace, breaks into a gallop when moving fast
-- **Left / Right / Middle Click**: Left paw swat, right paw swat, double-paw pounce (rapid clicks chain!)
+- **Left / Right / Middle Click**: Parabolic leap & paw swat (rapid clicks chain!)
 - **Scroll Wheel**: Tucks into a ball and rolls continuously
 - **Gentle back-and-forth petting**: Triggers a happy 360° purr spin with floating hearts
 - **Vigorous shake**: Triggers a dizzy spin-and-fall tumble with orbiting stars
-- **Stop moving**: Sits after a moment, lies down, and curls up for a nap with `Zzz`
+- **Stop moving**: Sits, lies down, and curls up for a nap with `Zzz`
 
 ### Keyboard Shortcuts
-- **Landing**: `M` meow · `C` cycle coat · `P` pause cursor · `S` toggle sound
-- **Playground**: `Space` meow · `1–6` switch coat · `B` toggle IK bones overlay · `← / →` step frames in Sprite Sheet
-- **Desktop Global Shortcuts**: `Cmd/Ctrl+Shift+M` meow · `Cmd/Ctrl+Shift+P` pause/resume · `Cmd/Ctrl+Shift+C` cycle coat
+- **Workbench**: `M` cry · `C` cycle companion · `H` cycle hat · `B` toggle IK bones · `P` pause cursor · `S` toggle sound
+- **Playground**: `Space` cry · `1–9` / `C` switch companion · `H` hats · `B` toggle IK bones · `← / →` step frames in Sprite Sheet
+- **Desktop Global Shortcuts**: `Cmd/Ctrl+Shift+M` cry · `Cmd/Ctrl+Shift+P` pause/resume · `Cmd/Ctrl+Shift+C` cycle companion · `Cmd/Ctrl+Shift+S` open Companion Studio
 
 ---
 
 ## Platform Notes (Desktop App)
 
-- **macOS**: Pointer tracking works immediately. To enable system-wide click swats, scroll rolls, and volume-key meows outside the app, grant **Accessibility** permission in *System Settings → Privacy & Security → Accessibility* (also accessible directly from the menu bar tray icon).
-- **Windows**: Runs a transparent click-through overlay with a system tray icon for switching coats, sizing, audio, tricks, and pause/resume.
+- **macOS**: Pointer tracking and 120Hz global click swats work immediately. For system-wide scroll rolls and volume-key cries outside the app, grant **Accessibility** permission in *System Settings → Privacy & Security → Accessibility*.
+- **Windows**: Runs a transparent click-through overlay with a system tray icon for switching companions, hats, sizing (`0.25×`–`2.5×`), audio, tricks, and pause/resume.
 - **Linux**: Targets **X11 (Xorg)** with an active compositor (GNOME, KDE, Picom, etc.). On Wayland sessions, run under XWayland / an X11 session for global pointer coordinates.
 
 ---

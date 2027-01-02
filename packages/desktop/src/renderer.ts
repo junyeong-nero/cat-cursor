@@ -7,7 +7,7 @@ import {
   type CatControllerInstance,
   type ControllerSnapshot,
   type PawSide,
-} from '@cat-cursor/engine';
+} from '@pawkit/engine';
 import type {
   ClipName,
   DesktopSettings,

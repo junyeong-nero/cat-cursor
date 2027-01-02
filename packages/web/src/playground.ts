@@ -12,7 +12,7 @@ import {
   type AccessoryId,
   type ClipName,
   type CoatId,
-} from '@cat-cursor/engine';
+} from '@pawkit/engine';
 import {
   bonesSvg,
   dirArrowSvg,

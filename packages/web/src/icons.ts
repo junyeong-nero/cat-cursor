@@ -1,19 +1,20 @@
 /**
- * Clean-room original SVG icon helpers for @cat-cursor/web.
+ * Original SVG icon helpers for @pawkit/web.
  */
 
 export function logoMarkSvg(size = 28): string {
   return `<svg width="${size}" height="${size}" viewBox="0 0 36 36" fill="none" aria-hidden="true" class="icon-logo-mark">
-    <path d="M7.5 15.2L5.8 6.4C5.6 5.4 6.7 4.7 7.6 5.3L13.9 9.7C15.2 9.3 16.6 9.1 18 9.1C19.4 9.1 20.8 9.3 22.1 9.7L28.4 5.3C29.3 4.7 30.4 5.4 30.2 6.4L28.5 15.2C30 17.2 30.8 19.6 30.8 22.2C30.8 28.5 25.3 32 18 32C10.7 32 5.2 28.5 5.2 22.2C5.2 19.6 6 17.2 7.5 15.2Z" fill="currentColor"/>
-    <circle cx="13.2" cy="20.6" r="2.9" stroke="#e9b53a" stroke-width="1.65" fill="currentColor"/>
-    <circle cx="22.8" cy="20.6" r="2.9" stroke="#e9b53a" stroke-width="1.65" fill="currentColor"/>
-    <circle cx="13.9" cy="19.8" r="0.7" fill="#f6f6f3"/>
-    <circle cx="23.5" cy="19.8" r="0.7" fill="#f6f6f3"/>
+    <rect x="2" y="2" width="32" height="32" rx="10" fill="#0f172a"/>
+    <ellipse cx="10.2" cy="14.6" rx="2.7" ry="3.5" transform="rotate(-18 10.2 14.6)" fill="#2dd4bf"/>
+    <ellipse cx="15.3" cy="10.8" rx="2.5" ry="3.4" transform="rotate(-6 15.3 10.8)" fill="#2dd4bf"/>
+    <ellipse cx="20.7" cy="10.8" rx="2.5" ry="3.4" transform="rotate(6 20.7 10.8)" fill="#2dd4bf"/>
+    <ellipse cx="25.8" cy="14.6" rx="2.7" ry="3.5" transform="rotate(18 25.8 14.6)" fill="#2dd4bf"/>
+    <path d="M18 16.6C13.6 16.6 10.5 20.2 10.9 23.7C11.2 26.2 13.3 27.6 15.6 27.1C17.1 26.8 18.9 26.8 20.4 27.1C22.7 27.6 24.8 26.2 25.1 23.7C25.5 20.2 22.4 16.6 18 16.6Z" fill="#f97316"/>
   </svg>`;
 }
 
 export function logoWordmarkSvg(): string {
-  return `<span class="brand-lockup">${logoMarkSvg(28)}<span class="brand-text">Cat Cursor</span></span>`;
+  return `<span class="brand-lockup">${logoMarkSvg(28)}<span class="brand-text">PawKit</span></span>`;
 }
 
 export function pawSvg(size = 16): string {
